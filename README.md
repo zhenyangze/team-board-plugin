@@ -1,150 +1,172 @@
-# Git 团队看板
+# Git Team Board
 
-用 Codex、浏览器或命令行访问同一块看板。每个人在插件内选择管理仓库和专用分支。团队成员填相同的仓库和分支，用各自的名字和通知邮箱。无需在管理仓库里启动命令。
+**English** · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md)
 
-## 安装与首次使用
+Manage projects, discuss tasks, and hand work to a teammate from Codex, a local browser, or the command line. Git stores the board on a dedicated branch. Everyone who connects to the same repository and branch shares the same tasks, files, and inbox history.
 
-在已安装 Codex CLI、Git 和 Python 3.10+ 的 macOS 或 Linux 上，解压安装包后进入含 install.sh 的目录运行以下命令。
+## Quick start
+
+On macOS or Linux, install Codex CLI, Git, and Python 3.10 or later. Clone the plugin source and run the installer. If you downloaded the installer archive, start in the directory containing `install.sh` and run the last two commands.
 
 ```sh
+git clone https://github.com/zhenyangze/team-board-plugin.git
+cd team-board-plugin
 sh install.sh
 ~/.local/bin/team-board ui
 ```
 
-安装器登记本机市场 kapok-team，安装 git-team-board，复制程序到 ~/.local/share/kapok-team，命令在 ~/.local/bin。如果 PATH 中没有此目录，可一直使用完整路径。Codex 新会话可选择「Git 团队看板」，输入「拉取看板，列出分给我的任务和未读消息」。浏览器由本机进程提供，关闭进程用 Ctrl+C。请勿转发含会话令牌的本机链接。
+1. Open **Repository settings**. Enter your team's board repository URL, the board branch (default `codex/team-board`), your name, and your notification email. Each teammate uses their own identity. The plugin keeps its own Git cache, so you can run it from any directory.
+2. Open a project or create one. Enter stages separated by commas. New tasks start in the first column. The final column counts toward completion.
+3. Create a task with a title and acceptance criteria. Enter an assignee's email or leave it empty for someone to claim.
+4. Open the card to add a comment, create a subtask, or record a handoff. To pass work to a teammate, fill in **Handoff notes**, update the assignee or stage, and save.
+5. In a new Codex session, select **Git Team Board** and try “Show my tasks and unread messages. Which handoffs need my attention?”
 
-1. 在「仓库设置」填写项目管理仓库地址、专用分支（默认 codex/team-board）、姓名和个人通知邮箱。认证通过本机 Git 凭据管理器或 SSH。插件不会更改当前代码项目的配置、索引、分支和文件。
-2. 打开看板后自动拉取。没有看板时创建第一个项目，按逗号设置阶段。首列接收新任务，末列计入完成率。进入项目创建任务，填写负责人邮箱或留空待认领。
-3. 打开卡片，追加已完成事项、关键决定、文件或提交位置、验证结果和待办。选好新阶段或下一位负责人的邮箱再点「更新任务」。完成后仍可追加记录。
-4. 保存、转交、发送消息、标记已读和归档都会立即提交并推送到专用分支。首次保存自动建分支，升级前该连接的待推送记录一起同步。前台页面约每 5 秒检查一次，重新切回或联网时立即检查。通常会再加上网络延迟。编辑中的内容会保留，结束后刷新。失败时本地记录继续保留，前台自动按 10、20、40 秒的间隔重试，可点「立即同步」。关闭页面后无常驻同步进程。重开页面或运行 team-board sync 即可补传。
-5. 「我的任务」按邮箱跨项目筛选。「收件箱」显示任务分配、交接提醒和定向消息，回执和个人归档随 Git 同步。邮箱仅作为成员标识，不发送邮件。消息、回执和历史对仓库读者均可见。请勿记录秘密。
+The installer registers the local `kapok-team` marketplace, installs `git-team-board` under `~/.local/share/kapok-team`, and creates `~/.local/bin/team-board`. Use the full path if `~/.local/bin` is outside your `PATH`. Run `team-board serve` to print a local URL without opening a browser. Keep the URL private because it contains a session token. Press Ctrl+C to stop the server.
 
-## 每天从「工作台」开始
+**Before inviting teammates**, check repository access. Anyone who can read the board branch can read all projects, messages, receipts, attachments, and history. Email addresses identify members and route in-board notifications. The plugin does not send email.
 
-工作台跨项目汇总你需要跟进的未完成任务。可以按项目或原因筛选，点任务打开详情和交接记录。每张卡只列一次，同一任务可以同时出现在多个筛选计数中。「我的任务」仍保留所有分给你的活跃卡片。
+## Connect a board repository
 
-| 筛选 | 关注内容 |
+The repository in **Repository settings** controls where board data goes. The plugin leaves your current code checkout, index, branch, and remotes alone. Choose a dedicated branch. The first successful push creates it if needed.
+
+| Connection | Example |
 | --- | --- |
-| 并发冲突 conflict | 你创建、负责或管理的任务出现了不同的状态，需要核对后合并 |
-| 等我接手 incoming | 别人分给你、尚未确认的任务 |
-| 已逾期 overdue、今天到期 today、未来三天到期 soon | 按本机日历日统计你负责的任务，未来三天从明天算起 |
-| 受阻 blocked | 你负责的任务仍有未完成的前置任务或异常依赖，列表显示等待项 |
-| 等对方接手 waiting | 你交给别人的任务，仍在等待对方确认 |
+| HTTPS, with or without a `.git` suffix | `https://cnb.cool/owner/group/repo` |
+| HTTPS with a credential placeholder | `https://cnb:TOKEN@cnb.cool/owner/group/repo` |
+| SSH | `git@github.com:org/repo.git` or `ssh://git@host:2222/org/repo` |
+| SSH alias or IPv6 | `work:group/repo` or `git@[::1]:repo.git` |
+| Local or mounted volume | `file:///srv/git/board.git`, `/Volumes/Team/board.git`, or `~/git/board.git` |
+| Trusted networks only, without embedded credentials | `http://host:3000/team/repo` or `git://host/repo` |
 
-在创建或改派时，可以从建议列表选择项目成员，也可以输入邮箱。只读成员无法被新指定为负责人。「插入交接提纲」会在原文后追加完成情况、验证结果、相关资料、待解决问题和下一步。退出编辑前会提示放弃未保存内容，未提交的表单不会写入 Git。
+Use your existing Git credentials or SSH setup. For an HTTPS URL containing a token, paste it into the settings form or use the hidden prompt below. Percent-encode special characters. Keep credentials out of shell arguments, chat, and task history.
 
-从 1.4.0 开始，分给其他人的非末列任务会记录交接请求。接手人先查看完整上下文，再点「确认接手」。这会追加一条 Git 记录并通知交接人和创建者，保持任务阶段不变。收件箱的已读状态单独管理。确认可选，不影响继续更新进度。改派后按新交接编号重新确认，已完成和已归档任务退出工作台。旧任务不批量补发请求，建议全员升级后使用。
+```sh
+team-board configure --url-stdin --name Lin --email lin@example.org
+```
+
+The plugin extracts embedded credentials and passes them over standard input to `git-credential-osxkeychain` on macOS or `git-credential-libsecret` on Linux. Install the appropriate helper first. Credentials are scoped by host, path, and username. The plugin keeps tokens out of its settings and board records. Push access depends on the transport, host, and account.
+
+## Run a project from the CLI
+
+Data commands return JSON. Run `team-board --help` or add `--help` to any subcommand. In the examples, replace `PID`, `TID`, `MID`, `CID`, and `RID` with the full project, task, message, comment, and resource IDs from earlier results. Use a repository you control in place of the example URL.
+
+```sh
+team-board configure --url https://example.org/team/board.git --name Lin --email lin@example.org
+team-board pull
+team-board project "Product launch" --stages Backlog Development Review Released
+team-board show
+team-board create PID "Improve search" --owner lin@example.org --note "Check time to first result"
+team-board show --mine
+team-board show --task TID
+team-board change TID --stage Development --note "Reproduced the delay. Checking the index."
+team-board note TID --note "Regression cases live in tests/search" --notify qa@example.org
+team-board change TID --stage Review --owner qa@example.org --note "Search fix ready for retest"
+team-board sync
+```
+
+Each board write commits locally and immediately tries to push all pending changes for that connection. Check `synced` in the response. If it is `false`, your work is saved locally. Check access and connectivity, then run `team-board sync` once. Repeating the original command could create a duplicate. An explicit sync exits with a nonzero status on failure.
+
+`show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks. Sync before changing computers.
+
+## Focus and handoffs
+
+**Focus** lists unfinished work across projects. Filter by project or by the reason a task needs attention. A task can count toward multiple filters and appears once in the list. **My tasks** shows all active cards assigned to you.
+
+| Filter | What to check |
+| --- | --- |
+| `conflict` | Competing updates on a task you created, own, or administer |
+| `incoming` | A teammate assigned you work and is waiting for you to accept |
+| `waiting` | You handed off work and the recipient has yet to accept |
+| `overdue`, `today`, `soon` | Your deadlines by local date. The next three days start tomorrow |
+| `blocked` | Your tasks with unmet prerequisites or inconsistent links |
 
 ```sh
 team-board focus
 team-board focus --project PID --filter incoming
 team-board show --task TID
-team-board accept TID --assignment HANDOFF_ID --note "已核对设计稿，下午联调"
-team-board claim UNASSIGNED_TID --note "我负责验收"
-team-board inbox --project PID --unread
-team-board read all --project PID
+team-board accept TID --assignment HANDOFF_ID --note "Reviewed the mockups. Testing this afternoon."
+team-board claim UNASSIGNED_TID --note "I'll handle acceptance testing."
 ```
 
-`HANDOFF_ID` 取自 `handoff.id`。提供它可避免确认旧任务后来产生的新一轮交接。`accept` 和 `claim` 在写入前联网核对最新负责人，拉取失败时保留原状。离线可先用 `focus --cached` 查本地记录。工作台依据 Git 数据计算，不会自动发催办消息。
+Use `claim` for unassigned work. To acknowledge work assigned to you, read the task history and pass its current `handoff.id` as `HANDOFF_ID`. Both actions check the latest assignment online and leave the task unchanged if that check fails. Use `focus --cached` offline.
 
-收件箱支持按项目、发件人、标题、任务编号和摘要筛选，已归档任务也能从旧消息打开。界面「本页标为已读」只处理当前筛选已加载的消息。命令行 `read all --project PID` 处理该项目未归档消息，单次最多 10,000 条。独立消息不归属项目。
+When assigning work, choose a suggested member or enter an email. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
 
-归档未完成的前置任务或子任务前，会列出仍在等待它的任务。建议先完成或解除依赖。如果确定要保留阻塞，可在界面再次确认，或执行 `team-board archive TID --allow-blocking --note "暂缓"`。归档不会把等待项变为已完成。
+Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
 
-## 仓库地址与认证
+## Inbox and archives
 
-| 接入方式 | 示例 |
-| --- | --- |
-| HTTPS | `https://cnb.cool/owner/group/repo`，也可带 .git 后缀 |
-| HTTPS 内嵌凭据 | `https://cnb:TOKEN@cnb.cool/owner/group/repo` |
-| SSH | `git@github.com:org/repo.git`、`ssh://git@host:2222/org/repo` |
-| SSH 别名与 IPv6 | `work:group/repo`、`git@[::1]:repo.git`，别名由本机 SSH 配置解析 |
-| 本地或挂载卷 | `file:///srv/git/board.git`、`/Volumes/Team/board.git`、`~/git/board.git` |
-| 其他传输 | `http://host:3000/team/repo`、`git://host/repo`，仅用于可信网络，不允许内嵌凭据 |
-
-仓库设置可直接粘贴带用户名和令牌的 HTTPS 链接。命令行可用 `team-board configure --url-stdin --name Lin --email lin@example.org` 在提示后隐藏输入，避免令牌进入命令历史或参数。特殊字符需 URL 编码。插件将用户名和令牌从地址拆出，令牌经标准输入交给 macOS 的 git-credential-osxkeychain 或 Linux 的 git-credential-libsecret，身份按主机、路径及用户名配置。需安装对应助手。配置文件和看板数据均不保存令牌。其他地址使用已有 Git 凭据或 SSH。最终能否推送取决于协议、托管端和账号权限。
-
-## 常用命令
+Search **Inbox** by project, sender, title, task ID, or summary. **Mark visible as read** affects only the loaded, filtered messages. The CLI can mark up to 10,000 unarchived messages for a project in one call. Standalone messages have no project. Read receipts and personal archive choices sync through Git.
 
 ```sh
-team-board configure --url https://example.org/team/board.git --name Lin --email lin@example.org
-team-board pull
-team-board project "产品发布" --stages 待办 开发 验收 上线
-team-board show
-# 用输出的完整 ID 替换 PID、TID 和 MID
-team-board create PID "搜索优化" --owner lin@example.org --note "验收首屏响应"
-team-board show --mine
-team-board show --task TID
-team-board change TID --stage 开发 --note "已复现，正在检查索引"
-team-board note TID --note "回归样例在 tests/search" --notify qa@example.org
-team-board change TID --stage 验收 --owner qa@example.org --note "已完成开发，请复测"
-team-board message --notify qa@example.org --note "请确认验收窗口"
+team-board message --notify qa@example.org --note "Please confirm the review window."
 team-board inbox --unread
+team-board inbox --project PID --unread
 team-board read MID
+team-board read all --project PID
 team-board file MID
 team-board inbox --archived
 team-board unfile MID
-team-board archive TID --note "本期已交付"
+team-board archive TID --note "Delivered this release"
 team-board show --archived
-team-board restore TID --note "需要补测"
-team-board sync   # 手动补传或立即检查更新
+team-board restore TID --note "Additional testing requested"
 ```
 
-另有 `team-board serve` 只打印本机界面链接。各子命令支持 --help。数据命令输出 JSON。show 和 inbox 默认先拉取，可用 --cached 仅读缓存。写入后检查 synced，false 表示已保存但远端未确认，重试 sync 即可，勿重复创建。显式 sync 失败返回非零。个人设置在 ~/.config/git-team-board/settings.json，同目录存放按连接隔离的裸仓库。可用 GIT_TEAM_BOARD_HOME 指定独立配置目录。切换电脑前先推送。
+Archiving a message affects only your inbox. Archiving a task removes it from active counts. You can still open it from old messages. Restoring preserves its ID. Before archiving an unfinished prerequisite or subtask, review the tasks that depend on it. Complete it or correct the links first. To leave those tasks blocked deliberately, confirm in the UI or run `team-board archive TID --allow-blocking --note "Deferred"`.
 
-## 在任务内拆分与讨论
+## Subtasks and dependencies
 
-打开任务卡片，在「子任务」里展开层级，点击每一层的「＋ 子任务」继续拆分。子任务有独立负责人、阶段、优先级、截止日期、依赖和讨论。进度按直接子任务计算。父任务必须等子任务都完成后才能标记完成。窄屏可点「讨论与子任务」切换视图。
+Open a card and select **Subtasks**. Expand a branch and choose **+ Subtask** on the relevant parent. Each child has its own assignee, stage, dates, dependencies, discussion, and handoff history. A parent shows progress across its immediate children. Project progress counts each active card once, including parents and children. On narrow screens, switch between **Task details** and **Discussion & subtasks**.
 
-在「讨论」中点击「回复」引用原评论，输入 @ 加完整邮箱（例如 `@lin@example.org`），或从「@ 成员」选择。按 ⌘/Ctrl + Enter 发表。支持粗体、列表、引用、行内代码和代码块，HTML 作为文本显示。每次可附一个不超过 20 MiB 的本地文件及关联项目内资料。文件与评论在同一个 Git 提交中保存，同名文件自动添加编号。点击附件在侧栏预览或下载。打开任务时会继续拉取新讨论，保留尚未提交的两份草稿。草稿只在当前页面中，关闭时会提示确认。
-
-创建者、负责人、回复对象及被提及的成员会收到看板通知，自己除外。编辑只通知新提及的人，表情和撤回不发通知。收件箱点「查看评论」定位当前内容。评论不会替换卡片上的最新交接摘要。正式交接仍需使用「交接上下文」，在「交接记录」中回看。操作日志保留操作人、时间和操作类型。
-
-仅评论作者可编辑和撤回，项目只读成员与归档任务不能发表、编辑或回应。撤回后正文及关联附件从讨论展示中隐藏，原始内容仍在 Git 历史里，上传的文件仍在项目资料库里。建议团队一起升级到 1.5.0 或更新版本，旧客户端可能把讨论事件当作普通追加记录显示。升级无需迁移原有任务。
+- Choose `P0` (urgent), `P1` (high), `P2` (normal, default), or `P3` (low). Within a priority, cards sort by deadline and then recent activity. An unfinished task becomes overdue the day after its local due date.
+- You can claim blocked work. Unfinished prerequisites prevent a task from leaving the first column. Finish all direct children before completing a parent. Reopening a prerequisite can remove a downstream task from completion counts while preserving its stage.
+- Search for parents, prerequisites, and resources by name or ID within the same project. The board checks parent and prerequisite links together for cycles. If concurrent changes introduce a cycle, review the flagged links and correct the mistaken relationship.
+- Omitted fields keep their values. Repeating `--depends-on` or `--resource` supplies the full replacement list. Inspect existing links before changing them.
 
 ```sh
 team-board tree TID
-team-board create PID "移动端验收" --parent TID --priority P1 --owner lin@example.org
-team-board comments TID
-team-board comment TID --note "请 @lin@example.org 核对验收范围" --file ./checklist.md
-team-board comment TID --reply-to CID --note "已核对" --resource RID
-team-board edit-comment TID CID --version VERSION --note "已补充窄屏验证"
-team-board react TID CID 👍
-team-board react TID CID 👍 --remove
-team-board withdraw TID CID --version VERSION
-team-board library PID --task TID
-```
-
-PID、TID、CID、RID 分别是项目、任务、评论和资料的完整编号。每次编辑或撤回前重新运行 `comments TID` 获取该条评论最新的 `version` 作为 VERSION，避免覆盖另一台设备的修改。多个文件或文件夹可重复使用 `--resource`。资料查询包括任务关联和未撤回评论引用的资料。任务详情只显示当前评论，普通列表只读取评论数量。讨论按最近 60 条展示，可加载更早记录。
-
-## 任务计划与交接
-
-在项目的「看板」页点击卡片，再点「添加子任务」。父任务、前置任务、关联资料均可按名称或编号搜索。添加子任务会保留各自独立的负责人和交接历史，父任务显示直接子任务的完成进度。项目完成率按活跃卡片计算，父任务和子任务各占一项。所有关联均在同一项目内。
-
-- 优先级从 P0 紧急、P1 高、P2 普通到 P3 低，默认 P2。同级先看截止日期，再按最近更新排序。截止日期为本地日历日，次日未完成标记逾期。
-- 可以先认领受阻任务。前置任务未完成时不得移出首列，直接子任务未全部完成不能标记父任务完成。支持多级子任务。父任务等待子任务，当前任务等待前置任务，两种关系共同检查循环。并发离线修改形成的环会标记「关系异常」，可移除一条关系修复。上游重新打开后，原完成阶段保留，未满足条件的卡片不计入完成数。
-- 多次指定 --depends-on 或 --resource 可设置多个关联。变更时传入完整目标列表。省略某属性会保留原值。日期、关系和优先级的冲突也会显示在卡片上。
-
-```sh
-team-board create PID "接口联调" --parent PARENT_ID --due 2027-01-15 --priority P1 --depends-on TASK_ID --resource FILE_ID
-team-board change TID --priority P0 --due 2027-01-10 --note "提前联调"
-team-board change TID --clear-parent --clear-dependencies --clear-resources --clear-due --note "拆分为独立任务"
+team-board create PID "Mobile review" --parent TID --priority P1 --owner lin@example.org
+team-board create PID "Integration test" --parent PARENT_ID --due 2027-01-15 --priority P1 --depends-on TASK_ID --resource FILE_ID
+team-board change TID --priority P0 --due 2027-01-10 --note "Move testing forward"
+team-board change TID --clear-parent --clear-dependencies --clear-resources --clear-due --note "Track separately"
 team-board show --parent PARENT_ID
 team-board show --blocked
 team-board show --overdue --mine
 team-board show --priority P0
 ```
 
-## 成员与权限
+## Discussion and attachments
 
-创建项目的邮箱是项目创建者。打开「成员与权限」设置角色。未列名成员默认按普通成员处理，可改成只读。角色配置只控制插件的项目操作，个人收件箱、定向消息和新建其他项目独立处理。
+In **Discussion**, reply to a comment, choose **@ Member**, or type a full address such as `@lin@example.org`. Press Cmd+Enter or Ctrl+Enter to post. Comments support bold text, lists, quotes, inline code, and fenced code blocks. HTML appears as text. The latest 60 entries load first. You can load earlier comments on demand.
 
-| 角色 | 项目操作 |
+Attach one local file up to 20 MiB and link existing project resources. The file and comment share one Git commit. Duplicate upload names get an ID prefix. Select an attachment to preview or download it. New comments arrive while you edit, preserving both comment and handoff drafts on the page. The page asks before discarding unsaved work.
+
+```sh
+team-board comments TID
+team-board comment TID --note "Please check the scope, @lin@example.org" --file ./checklist.md
+team-board comment TID --reply-to CID --note "Reviewed" --resource RID
+team-board edit-comment TID CID --version VERSION --note "Also verified the narrow layout"
+team-board react TID CID 👍
+team-board react TID CID 👍 --remove
+team-board withdraw TID CID --version VERSION
+```
+
+- **Notifications** go to the creator, assignee, reply recipient, and mentioned members, excluding the sender. Edits notify newly mentioned people only. Reactions and withdrawals send no notifications. Select **View comment** in the inbox to locate the current entry.
+- **Handoffs** preserve formal progress updates. Discussion does not replace the latest handoff summary. **Activity** records who did what and when.
+- **Editing and withdrawal** are author-only. Run `comments TID` before each change and use the current `version` for `VERSION` to detect intervening edits. Viewers and archived tasks have read-only discussions. Withdrawal hides the text and attachment links from the thread. Git history retains the original content, and files remain in the library.
+
+Upgrade all clients to 1.5.0 or later to keep comments separate from handoffs. Older clients may display discussion events as ordinary notes. Existing tasks need no migration.
+
+## Project roles
+
+The email that creates a project becomes its owner. Project roles help prevent accidental changes. They apply within that project. Personal inboxes, direct messages, and the ability to create other projects are independent.
+
+| Role | Project actions |
 | --- | --- |
-| 创建者 | 设置成员和默认角色，管理项目内所有任务和资料 |
-| 管理员 admin | 管理所有任务，新增资料 |
-| 成员 member | 创建任务、认领、管理自己创建或负责的任务、追加记录、新增资料 |
-| 只读 viewer | 查看和下载资料，查询任务和报表 |
+| Owner | Set roles and defaults, manage all tasks and resources |
+| `admin` | Manage all tasks and add resources |
+| `member` | Create and claim tasks, manage tasks they created or own, contribute notes and comments, and add resources |
+| `viewer` | Read tasks and reports, preview files, and download originals |
 
 ```sh
 team-board roles PID
@@ -155,73 +177,100 @@ team-board role PID qa@example.org member
 team-board role PID lin@example.org inherit
 ```
 
-`roles` 查询项目创建者、默认角色和单独授权的成员，返回的 `role` 是查询邮箱的实际角色，默认查自己。`role` 修改权限，仅限创建者。请给 `'*'` 加引号，避免被命令行展开为文件名。默认角色可设为 member 或 viewer。个人可设为 admin、member 或 viewer，inherit 清除个人覆盖。
+`roles` shows the owner, default, overrides, and effective `role` for the requested email or your own. Only the project owner can use `role`. Quote `'*'` to prevent shell expansion. The default starts as `member` and can be changed to `viewer`. Use `inherit` to clear an individual override.
 
-角色使用插件配置邮箱，适合防误操作。命令行设置角色、新建文件夹、上传资料前会先尝试拉取，离线时提示并沿用缓存权限。旧版客户端、离线客户端、自行填写其他人的邮箱或直接写 Git 都可能绕开限制。请全员升级。仓库读者能读取所有项目和历史，保密项目请分仓。
+The CLI tries to pull before role changes, folder creation, and uploads. Offline it warns and uses cached permissions. The plugin relies on self-configured email addresses. Older clients, offline clients, and direct Git writes can bypass these checks. Use repository permissions and separate repositories for confidential projects.
 
-## 项目资料库
+## Project library
 
-支持多级文件夹、二进制上传和下载。单文件上限 20 MiB。文件内容使用 Git blob，目录和文件有固定 ID。任务可以同时关联文件和文件夹，打开文件夹时可以看到后续新增的资料。资料清单与文件内容分离，浏览任务不会把文件内容传给浏览器。Git 同步仍会下载分支历史中的文件，请控制体积。资料采用追加方式，同目录不要重名。下载命令拒绝覆盖已有文件。
+Create nested folders, upload files up to 20 MiB each, and link files or folders to tasks. Each item has a stable ID. Linked folders include files added later. The library keeps existing files, so choose distinct names within a folder. CLI downloads refuse to overwrite an existing file.
 
 ```sh
-team-board mkdir PID "设计"
+team-board mkdir PID "Design"
 team-board upload PID ./spec.pdf --folder FOLDER_ID
 team-board library PID
 team-board library PID --folder FOLDER_ID
 team-board library PID --task TID
-team-board change TID --resource FILE_ID --resource FOLDER_ID --note "补充设计文档"
+team-board change TID --resource FILE_ID --resource FOLDER_ID --note "Link design materials"
 team-board preview FILE_ID
 team-board download FILE_ID --output ./spec-copy.pdf
-team-board change TID --clear-resources --note "解除关联，资料仍保留"
+team-board change TID --clear-resources --note "Remove task links and retain the files"
 ```
 
-创建文件夹和上传文件后用返回的 `id` 代替 FOLDER_ID 和 FILE_ID。`--task` 仅列出任务直接关联的文件和文件夹，用 `--folder` 查看文件夹下一层。查询资料、下载、查角色时可加 `--cached` 仅读本机缓存。
+Use the returned `id` values for `FOLDER_ID` and `FILE_ID`. The `--folder` filter lists immediate children. The `--task` filter includes direct links and resources referenced by visible comments. Library, role, preview, and download queries accept `--cached`.
 
-### 右侧预览与下载
+### Preview and download
 
-在「资料库」点「预览」，或在任务详情中点已关联的文件或文件夹。右侧栏内可逐级浏览文件夹、返回上级、下载原件。关闭侧栏或按 Esc 回到任务，保留未提交的交接草稿。只读成员同样能预览及下载。
+Choose **Preview** in **Library** or select a linked item on a task. The right sidebar lets you browse folders and download originals. Press Esc to return to the draft. Viewers have the same preview and download options.
 
-| 文件 | 预览方式 |
+| Format | Preview |
 | --- | --- |
-| HTML、HTM | 切换静态页面与源码。隔离预览保留内联样式和部分内嵌图片，禁用脚本、外部资源和交互跳转 |
-| MP4、M4V、WebM、MOV、OGV | 浏览器播放器，手动播放、暂停和拖动进度 |
-| MP3、WAV、M4A、AAC、OGG、Opus、FLAC、WebA | 浏览器音频控件 |
-| PNG、JPEG、WebP、GIF、AVIF、BMP、PDF | 图片或浏览器内置 PDF 阅读器 |
-| Markdown、文本、代码、JSON、日志 | 简单 Markdown 排版或纯文本，HTML 以外的代码按原文展示 |
-| CSV、TSV、XLSX | 表格最多 150 行 × 32 列，XLSX 取编号最小的工作表，读取已存值 |
-| DOCX、PPTX | 段落文本，幻灯片最多 40 页。省略图表及复杂排版 |
+| HTML, HTM | Isolated static page or source. Inline styles and some embedded images are supported. Scripts, external resources, and navigation are disabled |
+| MP4, M4V, WebM, MOV, OGV | Browser video player with playback and seeking |
+| MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WebA | Browser audio controls |
+| PNG, JPEG, WebP, GIF, AVIF, BMP, PDF | Image or browser PDF viewer |
+| Markdown, text, code, JSON, logs | Basic Markdown formatting or plain text |
+| CSV, TSV, XLSX | Up to 150 rows and 32 columns. XLSX uses stored values from the lowest-numbered worksheet |
+| DOCX, PPTX | Paragraph text, up to 40 slides. Charts and complex layouts are omitted |
 
-预览在本机处理。文本和 HTML 最多读取开头 128 KiB，Office 只解析合计 4 MiB 以内的相关 XML。浏览器支持的音视频编码和 PDF 能力各有不同，无法预览时可下载原件。音视频按需读取整个文件，仍受单文件 20 MiB 限制。
+Previews run locally. Text and HTML previews read up to 128 KiB. Office previews process up to 4 MiB of relevant XML. Audio and video load the full file on demand. Codec and PDF support depend on the browser.
 
-命令行 `team-board preview FILE_ID [--cached]` 返回文本、HTML 源码或表格 JSON，`truncated` 表示截断。图片、PDF、音视频等需要图形界面的格式会返回 `kind=unsupported`，可用 `download` 保存。
+`team-board preview FILE_ID` returns text, HTML source, or table data as JSON. Check `truncated` for partial results. Images, PDFs, and media can return `kind=unsupported` in the CLI. Open them in the UI or download the original.
 
-## 项目报表
+## Project reports
 
-期间活动中的「评论」按发表次数统计，含回复和后来撤回的评论。编辑、表情与撤回不会重复计数。CSV 字段为 `comments`。「确认接手」单独计数，和普通追加记录分开。CSV 对应字段为 `accepted`。
-
-「报表」提供两张按邮箱汇总的表，可选全部日期、近 7 天或自定义区间，支持 CSV 导出。当前工作量按当前负责人统计，含子任务，排除归档。未分配任务单列。日期仅筛选期间活动，起止日期按本地时区、含首尾两天。期间活动按操作记录的作者统计，包含归档任务。更新包含阶段、分配和属性调整，转交计入原有负责人改派给另一人的操作，追加记录只计独立追加的交接。完成任务统计进入最后阶段的操作，同一人在所选期间反复完成同一任务只计一次。活跃天数按有任务操作的自然日去重。报表反映任务记录，不代表工时或绩效。
+Open **Report** for all dates, the last seven days, or a custom range. Export the results to CSV or run the following commands.
 
 ```sh
 team-board report PID --since 2026-12-01 --until 2026-12-31
 team-board report PID --csv > team-report.csv
 ```
 
-## 界面和命令语言
+**Current workload** groups active cards by assignee, including subtasks and a separate unassigned row. **Activity** groups events by author, including archived history. Date filters apply only to activity and include both endpoints in local time.
 
-右上角切换简体中文、English 或跟随系统。偏好只写入本机，不改变仓库连接、提交或团队输入。命令行可用 `team-board language en`、`team-board language zh-CN`、`team-board language auto`。单次覆盖用 `team-board --lang en create --help`。命令名和 JSON 字段固定，阶段值以项目实际保存的名称为准。
+Updates include stage, assignment, and attribute changes. Reassigning work from one person to another counts as a handoff. The report counts standalone notes and accepted handoffs (`accepted`) separately. The `comments` column counts posts and replies, including later withdrawals. Edits, reactions, and withdrawals add no extra comments. Each person receives completion credit once per task in the selected period. Active days count distinct dates with activity. These figures describe recorded actions and cannot establish hours worked or individual performance.
 
-## 存储、规模和并发
+## Language
 
-- Git 专用分支独立于代码历史。projects/项目ID 下保存项目定义和按编号前缀分目录的任务摘要。archive/年月/项目ID 下保存归档卡片，恢复沿用原 ID。history/前缀/对象ID/年月/事件ID.json 保存不可变记录。people/邮箱哈希/inbox 和 receipts 按月保存消息索引与个人回执。多个收件人复用 Git 对象。
-- 普通列表读取活跃卡片摘要及本人的消息，搜索范围为任务编号、标题、项目和最新摘要。卡片每列分批显示 30 条，打开才读取单任务历史。任务归档移出活跃统计，消息归档只影响本人。首次拉取仍需下载分支历史，个人收件箱索引与活跃摘要的读取量会随数量增长。
-- 提交用 Git 引用的旧值校验，常规写入只重建变动路径的目录树。并发同步按新增事件合并，只重算受影响的卡片。推送遇到远端抢先写入时最多尝试三次。失败先检查权限和网络，再拉取重试，不必重录内容。禁止强推或手工改写历史。
-- 项目创建者、管理员、任务创建者和负责人可转交、变更阶段和归档；其他成员可追加上下文、认领空缺任务。并发状态不一致时卡片标记冲突，双方记录一起保留，其他任务照常同步。创建者或相关负责人核对后选择最终阶段和负责人，填写理由并确认合并。命令行用 change 同时提供 --stage 和 --owner。归档和更新冲突时先确认活跃状态，必要时再归档。
-- 以上角色规则用于协作防误操作。Git 托管端决定仓库读写权限，客户端自填邮箱不能证明身份。请使用团队专用仓库和受保护的分支，避免硬删除、强推和绕开插件手工编辑文件。
+Choose English, Simplified Chinese, or the system setting in the top-right menu. The preference is local to each user.
 
-## 开发验证
+```sh
+team-board language en
+team-board language zh-CN
+team-board language auto
+team-board --lang en create --help
+```
 
-在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
-侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
-跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
+Codex follows your language for replies, new tasks, and handoffs unless you request another language. Switching the interface leaves existing content unchanged. Command names and JSON keys stay the same. For `change --stage`, use the exact stage value returned by `team-board show`, even when a built-in label appears translated in the UI.
 
-讨论与子任务测试运行 `python3 -B tests/discussion_smoke.py`，验证跨成员实时刷新、收件箱定位、评论编辑与撤回、草稿保护、子任务折叠、权限和移动端。
+## Storage and concurrent edits
+
+Local settings live in `~/.config/git-team-board/settings.json`. Each connection has a separate bare repository under the same directory. Set `GIT_TEAM_BOARD_HOME` to isolate another profile.
+
+| Board branch path | Contents |
+| --- | --- |
+| `projects/<project-id>/` | Project definitions and active task summaries grouped by ID prefix |
+| `archive/<year-month>/<project-id>/` | Archived cards with their original IDs |
+| `history/<prefix>/<object-id>/<year-month>/<event-id>.json` | Append-only events |
+| `people/<email-hash>/` | Monthly inbox and receipt indexes |
+
+The board reads active summaries and your inbox. Each column displays 30 cards at a time. Search covers task ID, title, project, and latest summary. Opening a card loads its history. The browser fetches file contents on demand. The initial Git fetch still includes branch history and file blobs. Large histories, inbox indexes, and active card counts affect sync and load times.
+
+Writes check the previous Git reference and rebuild changed paths. Concurrent sync merges new events and recomputes affected cards. When another writer pushes first, sync tries up to three times. Avoid force pushes and manual history rewrites.
+
+If a card shows competing states, both histories remain available and other tasks keep syncing. A project owner, admin, task creator, or assignee can review the alternatives and save a resolution. With `change`, supply both `--stage` and `--owner`, any conflicting planning fields, and a note explaining the decision. Resolve an archive conflict on the active task first, then archive again if needed.
+
+## Development checks
+
+Run tests from the plugin repository root. They use disposable Git repositories.
+
+```sh
+python3 -B -m unittest discover -s tests -v
+python3 -B tests/scale_smoke.py
+python3 -B tests/ui_smoke.py
+python3 -B tests/preview_smoke.py
+python3 -B tests/collaboration_smoke.py
+python3 -B tests/discussion_smoke.py
+```
+
+Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.

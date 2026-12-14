@@ -1,0 +1,40 @@
+# Changelog
+
+[English guide](README.md) · [简体中文指南](README.zh-CN.md)
+
+## 1.5.1 — 2026-12-14
+
+- Made English the default GitHub guide and retained the full [Simplified Chinese guide](README.zh-CN.md).
+- Updated the plugin name shown in Codex and its descriptions in both manifests. The install ID remains `git-team-board@kapok-team`.
+- Rewrote the Codex skill in English. It follows the user's language for replies and new content while preserving existing text and stored stage names.
+- Clarified that `library --task` includes resources from visible comments. Board data and the CLI are unchanged.
+
+## 1.5.0 — 2026-12-14
+
+- Added nested subtask navigation and separate views for discussion, handoffs, resources, and activity.
+- Added replies, mentions, reactions, attachments, version checks, and author-only edits and withdrawals.
+- Kept drafts open during background updates and linked inbox notifications to individual comments.
+
+## 1.4.0 — 2026-12-14
+
+- Added Focus, assignment receipts, project-scoped inbox actions, and checks for tasks affected by archiving.
+
+## 1.3.0 — 2026-12-14
+
+- Added a preview sidebar for documents, isolated HTML, images, audio, and video, with original file downloads.
+
+## 1.2.1 — 2026-12-14
+
+- Added CLI queries for effective project roles and task-linked library items.
+
+## 1.2.0 — 2026-12-14
+
+- Added task links, priorities, deadlines, project libraries, roles, contributor reports, and English and Simplified Chinese interfaces.
+
+## 1.1.0 — 2026-12-14
+
+- Added synchronization on save and support for more Git remote formats.
+
+## 1.0.1 — 2026-12-14
+
+- Introduced Git-backed projects, task handoffs, and personal notifications for Codex.
