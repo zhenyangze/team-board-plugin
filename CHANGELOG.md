@@ -2,6 +2,11 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.9.0 — 2026-12-14
+
+- Create tasks and subtasks with original screenshots and files in one Git commit. The Codex skill now checks the returned attachments against the card before reporting success.
+- Added a multi-file picker to the creation form and repeatable `--file` options to `create` and `change`. Repair existing cards with `change --expected` while preserving their assignment and workflow stage.
+
 ## 1.8.0 — 2026-12-14
 
 - Added opt-in daily updates from the plugin's GitHub `main` branch, with manual controls in Repository settings and `team-board update`.

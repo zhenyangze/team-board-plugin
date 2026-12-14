@@ -178,6 +178,21 @@ team-board sync   # 手动补传或立即检查更新
 
 另有 `team-board serve` 只打印本机界面链接。各子命令支持 --help。数据命令输出 JSON。show 和 inbox 默认先拉取，可用 --cached 仅读缓存。写入后检查 synced，false 表示已保存但远端未确认，重试 sync 即可，勿重复创建。显式 sync 失败返回非零。个人设置在 ~/.config/git-team-board/settings.json，同目录存放按连接隔离的裸仓库。可用 GIT_TEAM_BOARD_HOME 指定独立配置目录。切换电脑前先推送。
 
+## 创建任务时附上图片和文件
+
+在会话里粘贴截图、添加文件，然后告诉 Codex **「把侧栏高度问题分配给小林，把截图和测试计划附到任务中。」** Skill 会在建单时上传原件，随后核对关联资料编号。网页新建任务或子任务时，也可在「任务附件」一次选择多个文件。在卡片的「关联资料」中可预览和下载。
+
+```sh
+team-board create PID "修复侧栏高度" --owner lin@example.org --file ./侧栏.png --file ./测试计划.pdf
+team-board create PID "验证窄屏布局" --parent TID --file ./窄屏.png --resource RID
+team-board context TID
+team-board change TID --expected HEAD_ID --note "补充缺失截图" --file ./侧栏.png
+```
+
+任务、资料库文件、关联关系与通知在一次 Git 提交中保存。任一文件校验失败时不会创建半成品任务。命令行单文件上限 20 MiB，网页一次合计上限 20 MiB。仓库读者可查看附件和历史。建单附件不会计入任务交付。
+
+创建后检查 `synced`、`attachments` 和 `files`，再与任务的关联资料核对。给已有任务补附件时，从 `context` 读取每个 `task.heads[].id`，分别传入 `--expected`。使用 `change` 时省略 `--resource` 可保留已有链接。
+
 ## 在任务内拆分与讨论
 
 打开任务卡片，在「子任务」里展开层级，点击每一层的「＋ 子任务」继续拆分。子任务有独立负责人、阶段、优先级、截止日期、依赖和讨论。进度按直接子任务计算。父任务必须等子任务都完成后才能标记完成。窄屏可点「讨论与子任务」切换视图。

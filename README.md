@@ -94,6 +94,21 @@ Each board write commits locally and immediately tries to push all pending chang
 
 `show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks. Sync before changing computers.
 
+## Create tasks with screenshots and files
+
+Attach the files in chat and tell Codex **“Assign the sidebar bug to Lin. Attach this screenshot and the test plan to the task.”** The skill uses the original task inputs and checks their resource IDs after creation. In the UI, select one or more files in **Task attachments** when creating a task or subtask. Open **Linked resources** on the card to preview and download them.
+
+```sh
+team-board create PID "Fix sidebar height" --owner lin@example.org --file ./sidebar.png --file ./test-plan.pdf
+team-board create PID "Verify narrow screens" --parent TID --file ./mobile.png --resource RID
+team-board context TID
+team-board change TID --expected HEAD_ID --note "Attach the missing screenshot" --file ./sidebar.png
+```
+
+Task creation, library uploads, resource links and notifications share a single Git commit. If a file fails validation, the operation creates no card. Each CLI file can be up to 20 MiB, and the browser accepts up to 20 MiB total. Repository readers can see the files and Git history. A task input does not count as a completed delivery.
+
+Check `synced` and compare `attachments` and `files` in the result with the task's resources. To add missing files to an existing task, use one `--expected` per current `task.heads[].id` from `context`. Leave out `--resource` on `change` to retain existing links.
+
 ## Focus and handoffs
 
 **Focus** lists unfinished work across projects. Filter by project or by the reason a task needs attention. A task can count toward multiple filters and appears once in the list. **My tasks** shows all active cards assigned to you.
