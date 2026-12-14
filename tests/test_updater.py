@@ -84,6 +84,23 @@ class UpdateTest(unittest.TestCase):
             u.run("check")
             fetch.assert_not_called()
 
+    def test_isolated_git_keeps_only_the_selected_proxy(self):
+        url = "https://github.com/example/plugin.git"
+        proxy = b"http://127.0.0.1:1234"
+        with (
+            patch.object(u, "SOURCE", url),
+            patch.object(u.subprocess, "run") as command,
+        ):
+            command.return_value = subprocess.CompletedProcess([], 0, stdout=proxy)
+            u.git(self.root, "ls-remote", url, u.REF)
+            query, remote = command.call_args_list
+            self.assertEqual(query.args[0][-2:], ["http.proxy", url])
+            env = remote.kwargs["env"]
+            self.assertEqual(env["GIT_CONFIG_GLOBAL"], u.os.devnull)
+            self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.proxy")
+            self.assertEqual(env["GIT_CONFIG_VALUE_0"], proxy.decode())
+            self.assertNotIn(proxy.decode(), remote.args[0])
+
     def test_automatic_schedule_and_lock(self):
         with patch.object(u.subprocess, "Popen") as spawn:
             u.schedule()

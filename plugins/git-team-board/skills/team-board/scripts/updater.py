@@ -97,6 +97,23 @@ def validate(root, minimum=None):
 def git(cwd, *args):
     # Ignore the caller's repository, URL rewrites, hooks and credential helpers.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # Carry over only the proxy selected for this exact public URL. Proxy
+    # credentials, if configured, stay out of arguments, state and diagnostics.
+    if args[0] in ("ls-remote", "fetch") and SOURCE.startswith("https://"):
+        proxy = subprocess.run(
+            ["git", "config", "--global", "--get-urlmatch", "http.proxy", SOURCE],
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+        )
+        if proxy.returncode == 0:
+            env.update(
+                GIT_CONFIG_COUNT="1",
+                GIT_CONFIG_KEY_0="http.proxy",
+                GIT_CONFIG_VALUE_0=proxy.stdout.decode().strip(),
+            )
     env.update(
         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0"
     )
