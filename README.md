@@ -4,6 +4,13 @@
 
 Manage projects, discuss tasks, and hand work to a teammate from Codex, a local browser, or the command line. Git stores the board on a dedicated branch. Everyone who connects to the same repository and branch shares the same tasks, files, and inbox history.
 
+[Quick start](#quick-start) · [Handoffs](#deliver-work-and-resume-a-task) · [Discussion](#discussion-and-attachments) · [Reports](#project-reports)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/board-dark.png">
+  <img src="docs/screenshots/en/board-light.png" alt="Atlas 2.4 release board with eight tasks in four stages, including priorities, owners and a blocked field test" width="100%">
+</picture>
+
 ## Quick start
 
 On macOS or Linux, install Codex CLI, Git, and Python 3.10 or later. Clone the plugin source and run the installer. If you downloaded the installer archive, start in the directory containing `install.sh` and run the last two commands.
@@ -72,6 +79,8 @@ Each board write commits locally and immediately tries to push all pending chang
 
 **Focus** lists unfinished work across projects. Filter by project or by the reason a task needs attention. A task can count toward multiple filters and appears once in the list. **My tasks** shows all active cards assigned to you.
 
+![Focus groups incoming handoffs, deadlines and blocked work across projects](docs/screenshots/en/focus.png)
+
 | Filter | What to check |
 | --- | --- |
 | `conflict` | Competing updates on a task you created, own, or administer |
@@ -94,11 +103,20 @@ When assigning work, choose a suggested member or enter an email. Viewers cannot
 
 Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
 
+<details>
+<summary>View a task awaiting acceptance</summary>
+
+![Release readiness task with the sender, due date, checklist and Accept handoff button](docs/screenshots/en/task-detail.png)
+
+</details>
+
 ## Deliver work and resume a task
 
 Ask Codex to **“Complete board task TID, summarize the changes and checks, and attach the final report and screenshots I created for this task.”** The board skill reads the task first and assembles a handoff from the work it can verify. Give it the artifact paths or identify the outputs to share. The plugin has no background access to unrelated sessions. Closing a chat or finishing a local command does not publish files.
 
 In the UI, open a task and expand **Deliverables and attachments**. Select files, add verification, decisions, outstanding issues, next steps and commit IDs as needed. Write a summary in **Handoff notes**, choose the final stage or change the assignee, and select **Update task**. The receiver can open **Handoffs** to inspect the record and preview or download files. **Linked resources** includes delivery files and active discussion attachments.
+
+![Completed search task with a decision, verification results, next steps, commit ID and test results CSV](docs/screenshots/en/delivery.png)
 
 ```sh
 team-board context TID
@@ -116,6 +134,13 @@ team-board context TID --with-files --output ./delivery-copy
 ## Inbox and archives
 
 Search **Inbox** by project, sender, title, task ID, or summary. **Mark visible as read** affects only the loaded, filtered messages. The CLI can mark up to 10,000 unarchived messages for a project in one call. Standalone messages have no project. Read receipts and personal archive choices sync through Git.
+
+<details>
+<summary>View the team inbox</summary>
+
+![Inbox with task notifications, mentions and links back to comments](docs/screenshots/en/inbox.png)
+
+</details>
 
 ```sh
 team-board message --notify qa@example.org --note "Please confirm the review window."
@@ -136,6 +161,8 @@ Archiving a message affects only your inbox. Archiving a task removes it from ac
 ## Subtasks and dependencies
 
 Open a card and select **Subtasks**. Expand a branch and choose **+ Subtask** on the relevant parent. Each child has its own assignee, stage, dates, dependencies, discussion, and handoff history. A parent shows progress across its immediate children. Project progress counts each active card once, including parents and children. On narrow screens, switch between **Task details** and **Discussion & subtasks**.
+
+![Offline maps task tree with separate assignees and completion counts for each branch](docs/screenshots/en/subtasks.png)
 
 - Choose `P0` (urgent), `P1` (high), `P2` (normal, default), or `P3` (low). Within a priority, cards sort by deadline and then recent activity. An unfinished task becomes overdue the day after its local due date.
 - You can claim blocked work. Unfinished prerequisites prevent a task from leaving the first column. Finish all direct children before completing a parent. Reopening a prerequisite can remove a downstream task from completion counts while preserving its stage.
@@ -160,6 +187,8 @@ In **Discussion**, reply to a comment, choose **@ Member**, or type a full addre
 
 Attach one local file up to 20 MiB and link existing project resources. The file and comment share one Git commit. Duplicate upload names get an ID prefix. Select an attachment to preview or download it. New comments arrive while you edit, preserving both comment and handoff drafts on the page. The page asks before discarding unsaved work.
 
+![Trail search discussion with a mention, a quoted reply, a reaction and linked field notes](docs/screenshots/en/discussion.png)
+
 ```sh
 team-board comments TID
 team-board comment TID --note "Please check the scope, @lin@example.org" --file ./checklist.md
@@ -179,6 +208,13 @@ Upgrade all clients to 1.5.0 or later to keep comments separate from handoffs. O
 ## Project roles
 
 The email that creates a project becomes its owner. Project roles help prevent accidental changes. They apply within that project. Personal inboxes, direct messages, and the ability to create other projects are independent.
+
+<details>
+<summary>View project access settings</summary>
+
+![Project access settings showing individual roles and the default for unlisted members](docs/screenshots/en/members.png)
+
+</details>
 
 | Role | Project actions |
 | --- | --- |
@@ -204,6 +240,13 @@ The CLI tries to pull before role changes, folder creation, and uploads. Offline
 
 Create nested folders, upload files up to 20 MiB each, and link files or folders to tasks. Each item has a stable ID. Linked folders include files added later. The library keeps existing files, so choose distinct names within a folder. CLI downloads refuse to overwrite an existing file.
 
+<details>
+<summary>Browse the project library</summary>
+
+![Project folders, a release checklist, field notes and search test results](docs/screenshots/en/library.png)
+
+</details>
+
 ```sh
 team-board mkdir PID "Design"
 team-board upload PID ./spec.pdf --folder FOLDER_ID
@@ -222,6 +265,8 @@ Use the returned `id` values for `FOLDER_ID` and `FILE_ID`. The `--folder` filte
 
 Choose **Preview** in **Library** or select a linked item on a task. The right sidebar lets you browse folders and download originals. Press Esc to return to the draft. Viewers have the same preview and download options.
 
+![Release checklist in the HTML preview sidebar with source and download controls](docs/screenshots/en/preview.png)
+
 | Format | Preview |
 | --- | --- |
 | HTML, HTM | Isolated static page or source. Inline styles and some embedded images are supported. Scripts, external resources, and navigation are disabled |
@@ -239,6 +284,8 @@ Previews run locally. Text and HTML previews read up to 128 KiB. Office previews
 ## Project reports
 
 Open **Report** for all dates, the last seven days, or a custom range. Export the results to CSV or run the following commands.
+
+![Release report with assigned work, completed and blocked tasks, and activity by contributor](docs/screenshots/en/report.png)
 
 ```sh
 team-board report PID --since 2026-12-01 --until 2026-12-31
@@ -293,3 +340,5 @@ python3 -B tests/discussion_smoke.py
 ```
 
 Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
+
+To refresh the screenshots with fictional projects in temporary repositories, run `python3 -B scripts/generate-screenshots.py`. Add `--lang en` or `--lang zh-CN` for one language. The script uses the same Playwright and Chromium setup as the browser tests.
