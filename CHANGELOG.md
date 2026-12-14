@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.8.0 — 2026-12-14
+
+- Added opt-in daily updates from the plugin's GitHub `main` branch, with manual controls in Repository settings and `team-board update`.
+- Compare package contents even when the version stays the same. Skip unrelated commits, preserve local edits and check the staged CLI before switching versions.
+- Keep board repositories and update settings separate. Preserve the running server's frontend during updates and restore previous plugin files on registration failure.
+
 ## 1.7.0 — 2026-12-14
 
 - The Codex skill now maintains the assigned card during explicit board work, from starting development through review or verified completion. It handles subtasks individually and reports Git sync status.

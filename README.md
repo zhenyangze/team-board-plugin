@@ -4,7 +4,7 @@
 
 Manage projects, discuss tasks, and hand work to a teammate from Codex, a local browser, or the command line. Git stores the board on a dedicated branch. Everyone who connects to the same repository and branch shares the same tasks, files, and inbox history.
 
-[Quick start](#quick-start) · [Task progress](#track-a-task-during-development) · [Handoffs](#deliver-work-and-resume-a-task) · [Discussion](#discussion-and-attachments) · [Reports](#project-reports)
+[Quick start](#quick-start) · [Updates](#plugin-updates) · [Task progress](#track-a-task-during-development) · [Handoffs](#deliver-work-and-resume-a-task) · [Discussion](#discussion-and-attachments) · [Reports](#project-reports)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/board-dark.png">
@@ -18,7 +18,7 @@ On macOS or Linux, install Codex CLI, Git, and Python 3.10 or later. Clone the p
 ```sh
 git clone https://github.com/zhenyangze/team-board-plugin.git
 cd team-board-plugin
-sh install.sh
+sh install.sh --auto-update
 ~/.local/bin/team-board ui
 ```
 
@@ -31,6 +31,25 @@ sh install.sh
 The installer registers the local `kapok-team` marketplace, installs `git-team-board` under `~/.local/share/kapok-team`, and creates `~/.local/bin/team-board`. Use the full path if `~/.local/bin` is outside your `PATH`. Run `team-board serve` to print a local URL without opening a browser. Keep the URL private because it contains a session token. Press Ctrl+C to stop the server.
 
 **Before inviting teammates**, check repository access. Anyone who can read the board branch can read all projects, messages, receipts, attachments, and history. Email addresses identify members and route in-board notifications. The plugin does not send email.
+
+## Plugin updates
+
+In **Repository settings → Plugin updates**, you can check for changes, install an available update, or toggle daily updates. Each teammate chooses independently. The quick start enables automatic updates with `--auto-update`. To keep an installation manual, use `sh install.sh --no-auto-update`. With no flag the installer preserves your preference and defaults to off for a new install.
+
+**Upgrading from 1.7 or earlier?** Download the latest source or pull `main` in your plugin clone and run `sh install.sh --auto-update` once. From 1.8 onward you can manage updates without keeping a clone.
+
+```sh
+team-board update --status  # Local version, preference and last result
+team-board update --check   # Compare with main without installing
+team-board update           # Install the latest plugin now
+team-board update --enable  # Turn on daily checks
+team-board update --disable # Turn off daily checks
+```
+
+- When enabled, ordinary CLI or skill use, opening the UI, or a visible board's sync can start a background check once every 24 hours. No scheduled service runs while idle. Cached reads and `update --status` skip the network. Manual checks bypass the interval.
+- Updates trust the latest code in `plugins/git-team-board` from `github.com/zhenyangze/team-board-plugin` on `main`, including changes with the same version number. Enable automatic installation only if you trust maintainers of this branch. A GitHub release tag is optional. Documentation-only commits outside the package skip reinstallation.
+- The updater fetches into a temporary repository, checks the revision, manifests and package files, and tests CLI startup before reinstalling through Codex. It skips lower versions and stops on local edits to the managed plugin. A network or validation failure keeps installed files intact. A failed registration restores the previous files and attempts to register them again. Check `update --status` for the result.
+- The updater leaves your source checkout, board repository, pending work, credentials and board settings alone. The CLI picks up changes on its next run. Restart the local board server and start a new Codex session to load the new UI and skill.
 
 ## Connect a board repository
 
@@ -356,8 +375,9 @@ python3 -B tests/ui_smoke.py
 python3 -B tests/preview_smoke.py
 python3 -B tests/collaboration_smoke.py
 python3 -B tests/discussion_smoke.py
+python3 -B tests/update_smoke.py
 ```
 
-Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
+The update smoke test uses Codex CLI with a disposable home and a local Git remote. Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
 
 To refresh the screenshots with fictional projects in temporary repositories, run `python3 -B scripts/generate-screenshots.py`. Add `--lang en` or `--lang zh-CN` for one language. The script uses the same Playwright and Chromium setup as the browser tests.

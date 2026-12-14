@@ -4,7 +4,7 @@
 
 用 Codex、浏览器或命令行访问同一块看板。每个人在插件内选择管理仓库和专用分支。团队成员填相同的仓库和分支，用各自的名字和通知邮箱。无需在管理仓库里启动命令。
 
-[快速安装](#安装与首次使用) · [开发进度](#开发时同步任务进度) · [任务交付](#任务交付与接手) · [任务讨论](#在任务内拆分与讨论) · [项目报表](#项目报表)
+[快速安装](#安装与首次使用) · [插件更新](#插件更新) · [开发进度](#开发时同步任务进度) · [任务交付](#任务交付与接手) · [任务讨论](#在任务内拆分与讨论) · [项目报表](#项目报表)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/zh-CN/board-dark.png">
@@ -18,7 +18,7 @@
 ```sh
 git clone https://github.com/zhenyangze/team-board-plugin.git
 cd team-board-plugin
-sh install.sh
+sh install.sh --auto-update
 ~/.local/bin/team-board ui
 ```
 
@@ -29,6 +29,25 @@ sh install.sh
 3. 打开卡片，追加已完成事项、关键决定、文件或提交位置、验证结果和待办。选好新阶段或下一位负责人的邮箱再点「更新任务」。完成后仍可追加记录。
 4. 保存、转交、发送消息、标记已读和归档都会立即提交并推送到专用分支。首次保存自动建分支，升级前该连接的待推送记录一起同步。前台页面约每 5 秒检查一次，重新切回或联网时立即检查。通常会再加上网络延迟。编辑中的内容会保留，结束后刷新。失败时本地记录继续保留，前台自动按 10、20、40 秒的间隔重试，可点「立即同步」。关闭页面后无常驻同步进程。重开页面或运行 team-board sync 即可补传。
 5. 「我的任务」按邮箱跨项目筛选。「收件箱」显示任务分配、交接提醒和定向消息，回执和个人归档随 Git 同步。邮箱仅作为成员标识，不发送邮件。消息、回执和历史对仓库读者均可见。请勿记录秘密。
+
+## 插件更新
+
+在 **仓库设置 → 插件更新** 中可检查更新、安装新代码、开启或关闭每天自动更新。每位成员独立设置。上面的安装示例使用 `--auto-update` 开启自动更新。希望手动控制版本时，运行 `sh install.sh --no-auto-update`。不传参数会沿用原有设置，首次安装默认关闭。
+
+**从 1.7 或更早版本升级** 时，先下载最新源码，或在插件源码仓库拉取 `main`，再执行一次 `sh install.sh --auto-update`。从 1.8 开始，自动更新无需保留源码目录。
+
+```sh
+team-board update --status  # 本机版本、开关及上次结果
+team-board update --check   # 只比对 GitHub 最新代码
+team-board update           # 立即安装最新插件
+team-board update --enable  # 开启每天自动更新
+team-board update --disable # 关闭自动更新
+```
+
+- 开启后，使用命令行或 Skill、打开网页看板、前台看板同步时，最多每 24 小时触发一次后台检查。闲置时没有常驻更新服务。缓存读取和 `update --status` 不触发网络检查，手动检查不受间隔限制。
+- 更新源固定为 `github.com/zhenyangze/team-board-plugin` 的 `main` 分支，安装范围为 `plugins/git-team-board`。即使版本号相同，插件内容有变化也会更新，无需发布 Release。请仅在信任该分支维护者时开启。只修改插件目录外的 README 或截图会跳过重装。
+- 更新器在临时仓库中拉取代码，核对提交、插件清单和文件，并在安装前测试命令行能否启动。远端版本较低或本机安装目录有修改时停止更新。网络或校验失败会保留旧版。Codex 注册失败时会恢复旧文件并尝试重新注册。可通过 `update --status` 查看结果。
+- 插件更新不会改动当前代码仓库、团队看板仓库、待同步记录、凭据和看板设置。命令行下次调用即使用新版。请重启本地看板服务并新建 Codex 会话，加载新版网页和 Skill。
 
 ## 每天从「工作台」开始
 
@@ -316,3 +335,5 @@ team-board report PID --csv > team-report.csv
 讨论与子任务测试运行 `python3 -B tests/discussion_smoke.py`，验证跨成员实时刷新、收件箱定位、评论编辑与撤回、草稿保护、子任务折叠、权限和移动端。
 
 运行 `python3 -B scripts/generate-screenshots.py` 可在临时 Git 仓库中用虚构项目重新生成两套截图。加 `--lang en` 或 `--lang zh-CN` 可只更新一种语言。脚本沿用浏览器测试的 Playwright 和 Chromium 环境。
+
+自动更新测试运行 `python3 -B tests/update_smoke.py`，使用独立临时用户目录、本地 Git 仓库和 Codex CLI 验证网页升级与后台更新。
