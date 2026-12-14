@@ -7,10 +7,13 @@
     <link rel="icon" href="/logo.svg" />
     <link rel="stylesheet" href="/board.css" />
     <script src="/board.js" defer></script>
+    <script src="/planner.js" defer></script>
   </head>
   <body>
     <aside>
-      <div class="brand"><img src="/logo.svg" alt="" />团队看板</div>
+      <div class="brand">
+        <img src="/logo.svg" alt="" /><span id="brandText">团队看板</span>
+      </div>
       <nav id="nav"></nav>
       <footer id="account"></footer>
     </aside>
@@ -18,7 +21,8 @@
       <header>
         <div id="branch"></div>
         <div class="row">
-          <span id="status" role="status" aria-live="polite">正在连接</span>
+          <select id="language" aria-label="语言"></select
+          ><span id="status" role="status" aria-live="polite">正在连接</span>
           <button data-op="sync">立即同步</button>
         </div>
       </header>

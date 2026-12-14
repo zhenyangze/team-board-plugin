@@ -32,6 +32,9 @@ def projection(event: dict) -> list[str]:
     """Notifications reuse the event blob. Git stores its body once."""
     eid = event["id"]
     suffix = f"{event['at'][:7]}/{eid}.json"
+    if event["kind"] in ("role", "mkdir", "upload"):
+        group = "roles" if event["kind"] == "role" else "library"
+        return [f"catalog/{event['project']}/{group}/{suffix}"]
     if event["kind"] == "project":
         return [f"projects/{eid}/project.json"]
     if event["kind"] in ("read", "file", "unfile"):
@@ -81,7 +84,7 @@ def write_tree(repo: Path, base: str, changes: dict) -> str:
     if len(changes) <= 20:
         root = {}
         for path, oid in changes.items():
-            if not re.fullmatch(r"[a-z0-9/-]+\.json", path):
+            if not re.fullmatch(r"[a-z0-9/-]+\.(?:json|blob)", path):
                 raise ValueError("无效的文件路径")
             *parts, name = path.split("/")
             parent = root
@@ -100,7 +103,7 @@ def write_tree(repo: Path, base: str, changes: dict) -> str:
             run("read-tree", base)
         rows = []
         for path, oid in changes.items():
-            if not re.fullmatch(r"[a-z0-9/-]+\.json", path):
+            if not re.fullmatch(r"[a-z0-9/-]+\.(?:json|blob)", path):
                 raise ValueError("无效的文件路径")
             rows.append(
                 ("100644 " + oid if oid else "0 " + "0" * 40) + "\t" + path + "\n"

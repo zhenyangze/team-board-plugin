@@ -262,6 +262,183 @@ class BoardTest(unittest.TestCase):
         self.configure("a", "a@team.test")
         self.assertTrue(self.call("a", "show")["pending"])
 
+    def test_links_and_schedule(self):
+        p, t = self.project, self.task
+
+        def create(title, *args):
+            return self.call("a", "create", p, title, *args)["id"]
+
+        first = create("准备")
+        child = create(
+            "分析",
+            "--parent",
+            t,
+            "--due",
+            "2020-01-02",
+            "--priority",
+            "p0",
+            "--depends-on",
+            first,
+        )
+        self.assertEqual(
+            self.call(
+                "b", "show", "--parent", t, "--overdue", "--priority", "P0", "--blocked"
+            )["tasks"][0]["id"],
+            child,
+        )
+
+        def change(task, *args, **opts):
+            return self.call("a", "change", task, "--note", "说明", *args, **opts)
+
+        change(child, "--stage", "开发", fail=True)
+        change(first, "--depends-on", t, fail=True)
+        change(first, "--parent", first, fail=True)
+        change(first, "--due", "2026-02-30", fail=True)
+        change(first, "--stage", "上线")
+        self.call("a", "archive", first, "--note", "完成")
+        change(child, "--stage", "开发")
+        change(t, "--stage", "上线", fail=True)
+        change(child, "--stage", "上线", "--clear-due")
+        change(t, "--stage", "上线")
+        result = self.call("b", "show", "--task", t)["tasks"][0]
+        self.assertEqual(result["children_done"], 1)
+        self.assertTrue(result["completed"])
+        change(child, "--clear-parent", "--clear-dependencies")
+        self.assertEqual(self.call("b", "show", "--parent", t)["tasks"], [])
+
+    def test_role_rules(self):
+        self.call("a", "role", self.project, "*", "viewer")
+        self.call("b", "pull")
+        self.call("b", "note", self.task, "--note", "只读", fail=True)
+        self.call(
+            "b", "change", self.task, "--stage", "开发", "--note", "测试", fail=True
+        )
+        self.call("b", "mkdir", self.project, "数据", fail=True)
+        self.call("a", "role", self.project, "b@team.test", "admin")
+        free = self.call("a", "create", self.project, "测试")["id"]
+        self.call("b", "pull")
+        self.call("b", "change", free, "--stage", "开发", "--note", "管理员更新")
+        self.call("b", "role", self.project, "*", "member", fail=True)
+        self.call("a", "role", self.project, "b@team.test", "inherit")
+        self.assertEqual(self.call("b", "show")["projects"][0]["role"], "viewer")
+
+    def test_library_and_concurrent_attachment(self):
+        p = self.project
+        folder = self.call("a", "mkdir", p, "文档")["id"]
+        nested = self.call("a", "mkdir", p, "图片", "--folder", folder)["id"]
+        path = self.root / "test.bin"
+        path.write_bytes(bytes(range(256)) * 32)
+        rid = self.call("a", "upload", p, str(path), "--folder", nested)["id"]
+        self.call("b", "note", self.task, "--note", "同步前并发追加")
+        self.assertEqual(self.call("b", "library", p, "--folder", nested)[0]["id"], rid)
+        dest = self.root / "copy"
+        self.call("b", "download", rid, "--output", str(dest))
+        self.assertEqual(dest.read_bytes(), path.read_bytes())
+        self.call("b", "download", rid, "--output", str(dest), fail=True)
+        self.call(
+            "b",
+            "change",
+            self.task,
+            "--resource",
+            folder,
+            "--resource",
+            rid,
+            "--note",
+            "资料",
+        )
+        task = self.call("a", "show", "--task", self.task)["tasks"][0]
+        self.assertEqual(set(task["resources"]), {rid, folder})
+        other = self.call("a", "project", "其他")["id"]
+        self.call("a", "create", other, "越界", "--resource", rid, fail=True)
+        self.call("a", "change", self.task, "--clear-resources", "--note", "解除")
+        self.assertFalse(
+            self.call("b", "show", "--task", self.task)["tasks"][0]["resources"]
+        )
+
+    def test_concurrent_planning_conflict(self):
+        for who, d in [("a", "2027-01-01"), ("b", "2027-01-02")]:
+            self.call(who, "change", self.task, "--due", d, "--note", "更新日期")
+        task = self.call("a", "show", "--task", self.task)["tasks"][0]
+        self.assertTrue(task["conflict"])
+        self.assertEqual(len({h["due"] for h in task["heads"]}), 2)
+        self.call(
+            "a",
+            "change",
+            self.task,
+            "--owner",
+            "a@team.test",
+            "--stage",
+            "计划",
+            "--due",
+            "2027-01-03",
+            "--note",
+            "解决",
+        )
+        self.assertFalse(self.call("b", "show")["tasks"][0]["conflict"])
+
+    def test_reports_use_actor_and_current_owner_separately(self):
+        self.call(
+            "b",
+            "change",
+            self.task,
+            "--owner",
+            "a@team.test",
+            "--stage",
+            "上线",
+            "--note",
+            "已完成",
+        )
+        self.call("b", "note", self.task, "--note", "记录")
+        report = self.call("a", "report", self.project)
+        rows = {r["email"]: r for r in report["rows"]}
+        self.assertEqual(rows["a@team.test"]["completed"], 1)
+        self.assertEqual(rows["a@team.test"]["created"], 1)
+        self.assertEqual(rows["b@team.test"]["finished"], 1)
+        self.assertEqual(rows["b@team.test"]["handoffs"], 1)
+        self.assertEqual(rows["b@team.test"]["notes"], 1)
+        self.assertEqual(rows["b@team.test"]["assigned"], 0)
+        before = self.call("a", "report", self.project, "--until", "2000-01-01")
+        self.assertEqual(before["totals"]["finished"], 0)
+        self.assertEqual(before["totals"]["completed"], 1)
+        self.call("a", "archive", self.task, "--note", "归档")
+        old = self.call("a", "report", self.project)
+        self.assertEqual(old["totals"]["assigned"], 0)
+        self.assertEqual(old["totals"]["finished"], 1)
+
+    def test_language_does_not_change_git(self):
+        old = self.call("a", "show", "--cached")
+        self.call("a", "language", "en")
+        new = self.call("a", "show", "--cached")
+        self.assertEqual(old["revision"], new["revision"])
+        self.assertEqual(old["connection"], new["connection"])
+        self.assertEqual(new["language"], "en")
+        self.assertIn(
+            "valid YYYY-MM-DD",
+            self.call(
+                "a", "change", self.task, "--due", "bad", "--note", "test", fail=True
+            ),
+        )
+        self.call("a", "language", "zh-CN")
+        self.assertIn(
+            "有效",
+            self.call(
+                "a", "change", self.task, "--due", "bad", "--note", "test", fail=True
+            ),
+        )
+
+    def test_concurrent_cycle_is_reported_and_repairable(self):
+        other = self.call("a", "create", self.project, "测试")["id"]
+        self.call("b", "pull")
+        self.call("a", "change", other, "--depends-on", self.task, "--note", "1")
+        self.call("b", "change", self.task, "--depends-on", other, "--note", "2")
+        self.assertTrue(
+            all(t["relation_issue"] for t in self.call("a", "show")["tasks"])
+        )
+        self.call("a", "change", other, "--clear-dependencies", "--note", "解除")
+        self.assertFalse(
+            any(t["relation_issue"] for t in self.call("b", "show")["tasks"])
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

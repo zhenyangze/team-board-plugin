@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import library
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +17,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
     root = Path(__file__).parent
     files = {
         "/": ("index.html", "text/html"),
+        "/en.json": ("en.json", "application/json"),
+        "/planner.js": ("planner.js", "text/javascript"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
@@ -54,12 +57,20 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                 return self.send_error(403)
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                if not 0 < size <= 500000:
+                if not 0 < size <= library.LIMIT * 4 // 3 + 500000:
                     return self.send_error(413)
                 payload = json.loads(self.rfile.read(size))
                 kind = payload["kind"]
+                if kind != "upload" and size > 500000:
+                    return self.send_error(413)
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
+                    if kind == "report":
+                        self.send(json.dumps(result).encode())
+                        return
+                    if kind == "download":
+                        self.send(result, "application/octet-stream")
+                        return
                     unchanged = (
                         kind == "sync"
                         and result["revision"] == payload.get("revision")
@@ -78,6 +89,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     )
                 self.send(json.dumps(response).encode())
             except (
+                AttributeError,
                 ValueError,
                 KeyError,
                 IndexError,

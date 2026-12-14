@@ -6,12 +6,17 @@ import argparse
 import fcntl
 import json
 import settings
+import planning
+import languages
+import library
+import reports
+from pathlib import Path
 import storage
 import re
 import secrets
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from functools import lru_cache
 
 
@@ -83,7 +88,9 @@ def check(event: dict) -> None:
     datetime.fromisoformat(event["at"])
     for email in event.get("to", []):
         settings.address(email)
-    if event["kind"] == "project":
+    if event["kind"] in library.KINDS:
+        library.check(event)
+    elif event["kind"] == "project":
         clean(event["name"])
         stages_of(event["stages"])
     elif event["kind"] in ("read", "file", "unfile"):
@@ -95,7 +102,14 @@ def check(event: dict) -> None:
 
 
 def project_record(e: dict) -> dict:
-    return {key: e[key] for key in ("name", "id", "stages")}
+    return dict(
+        name=e["name"],
+        id=e["id"],
+        stages=e["stages"],
+        creator=e["by"],
+        members={},
+        default_role="member",
+    )
 
 
 def make_card(history: list, project: dict) -> dict:
@@ -104,7 +118,7 @@ def make_card(history: list, project: dict) -> dict:
         first["kind"] == "create" and first["project"] == project["id"],
         "任务缺少创建记录",
     )
-    heads, states = {}, set()
+    heads, states = {}, {}
     for e in history:
         check(e)
         require(e.get("task", e["id"]) == first["id"], "错误的任务编号")
@@ -114,7 +128,7 @@ def make_card(history: list, project: dict) -> dict:
             require(
                 e["kind"] in ("change", "archive", "restore")
                 and e["parents"]
-                and set(e["parents"]) <= states,
+                and all(k in states for k in e["parents"]),
                 "任务缺少前序状态",
             )
             for parent in e["parents"]:
@@ -123,11 +137,10 @@ def make_card(history: list, project: dict) -> dict:
         if e["owner"]:
             settings.address(e["owner"])
         heads[e["id"]] = {k: e[k] for k in ("id", "author", "owner", "stage", "kind")}
-        states.add(e["id"])
-    conflict = (
-        len({(h["owner"], h["stage"], h["kind"] == "archive") for h in heads.values()})
-        > 1
-    )
+        inherited = states[e["parents"][-1]] if e.get("parents") else None
+        states[e["id"]] = planning.fields(e, inherited)
+        heads[e["id"]].update(states[e["id"]])
+    conflict = len({planning.signature(h) for h in heads.values()}) > 1
     current = list(heads.values())[-1]
     archived = ""
     if current["kind"] == "archive" and not conflict:
@@ -145,6 +158,7 @@ def make_card(history: list, project: dict) -> dict:
         conflict=conflict,
         owner=current["owner"],
         stage=current["stage"],
+        **planning.fields(current),
         count=len(history),
         latest=dict(at=last["at"], note=last["note"][:160]),
         seq=last["seq"],
@@ -182,13 +196,20 @@ def inbox_state(records: list) -> list:
 
 @lru_cache(maxsize=3)
 def overview(head: str, email: str, include_archive: bool) -> dict:
-    paths = ["projects/", f"people/{storage.member(email)}/"]
+    paths = ["projects/", "catalog/", f"people/{storage.member(email)}/"]
     if include_archive:
         paths.append("archive/")
-    projects, tasks, mail = [], [], []
+    else:
+        paths.append("links/")
+    projects, tasks, mail, links, roles, items = [], [], [], [], [], []
     for path, _, e in storage.values(git, storage.files(git, head, *paths)):
-        if path.startswith("people/"):
+        if path.startswith("links/"):
+            links.append(e)
+        elif path.startswith("people/"):
             mail.append(e)
+        elif "/roles/" in path or "/library/" in path:
+            check(e)
+            (roles if e["kind"] == "role" else items).append(e)
         elif path.endswith("/project.json"):
             check(e)
             projects.append(project_record(e))
@@ -198,10 +219,20 @@ def overview(head: str, email: str, include_archive: bool) -> dict:
                 and re.fullmatch("[0-9a-f]{16}", e["project"]),
                 "任务路径错误",
             )
+            e.update(planning.fields(e))
+            for h in e["heads"]:
+                h.update(planning.fields(h, e))
             tasks.append(e)
+    library.apply_roles(projects, roles, email)
+    planning.summarize(tasks, links, projects)
     return dict(
+        archived_links=links,
+        library=sorted(items, key=lambda e: (e["kind"], e["name"], e["id"])),
         projects=sorted(projects, key=lambda p: p["name"]),
-        tasks=sorted(tasks, key=lambda t: (-t["seq"], t["id"])),
+        tasks=sorted(
+            tasks,
+            key=lambda t: (t["priority"], t["due"] or "9999-12-31", -t["seq"], t["id"]),
+        ),
         inbox=inbox_state(mail),
     )
 
@@ -210,7 +241,21 @@ def snapshot(include_archive=False, compact=False) -> dict:
     if settings.load() != CONFIG:
         connect()
     head, track = (ref(LOCAL), ref(TRACK)) if REPO else ("", "")
-    view = overview(head, identity(), include_archive)
+    view = overview(head, identity(), include_archive).copy()
+    del view["archived_links"]
+    today = date.today().isoformat()
+    view["tasks"] = [
+        dict(
+            t,
+            overdue=bool(
+                t["due"]
+                and t["due"] < today
+                and not t["completed"]
+                and not t["archived"]
+            ),
+        )
+        for t in view["tasks"]
+    ]
     if compact:
         view = {
             **view,
@@ -224,6 +269,7 @@ def snapshot(include_archive=False, compact=False) -> dict:
         revision=head,
         me=identity(),
         config=CONFIG,
+        language=languages.preference(),
         connection=settings.connection(CONFIG),
         tracked=track,
         pending=head != track,
@@ -297,6 +343,8 @@ def edit(head: str, kind: str, fields: dict) -> str:
     elif kind == "message":
         require(recipients, "请指定收件人")
         event.update(note=clean(fields["note"], 30000), to=sorted(recipients))
+    elif kind in library.KINDS:
+        library.populate(event, fields, view, git)
     elif kind == "project":
         name = clean(fields["name"])
         require(not any(p["name"] == name for p in view["projects"]), "同名项目已存在")
@@ -308,6 +356,7 @@ def edit(head: str, kind: str, fields: dict) -> str:
                 (p for p in view["projects"] if p["id"] == fields["project"]), None
             )
             require(project, "找不到项目")
+            library.authorize(project, kind)
             event.update(
                 title=clean(fields["title"]),
                 project=project["id"],
@@ -317,9 +366,13 @@ def edit(head: str, kind: str, fields: dict) -> str:
         else:
             task = next((t for t in view["tasks"] if t["id"] == fields["task"]), None)
             require(task, "找不到任务")
+            project = library.project_for(view, task["project"])
+            library.authorize(project, kind)
             if kind != "note":
-                responsible = me == task["creator"] or any(
-                    h["owner"] == me for h in task["heads"]
+                responsible = (
+                    project["role"] in ("owner", "admin")
+                    or me == task["creator"]
+                    or any(h["owner"] == me for h in task["heads"])
                 )
                 claim = (
                     kind == "change"
@@ -341,7 +394,7 @@ def edit(head: str, kind: str, fields: dict) -> str:
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
             previous = history_for(head, task["id"])
-            project = next(p for p in view["projects"] if p["id"] == task["project"])
+
             require(bool(task["archived"]) == (kind == "restore"), "请先恢复归档任务")
             if kind in ("archive", "restore"):
                 require(not task["conflict"], "请先解决冲突")
@@ -361,6 +414,20 @@ def edit(head: str, kind: str, fields: dict) -> str:
                     stage=fields.get("stage", task["stage"]),
                     owner=clean(fields.get("owner", task["owner"]), empty=True).lower(),
                 )
+        if kind != "note":
+            if task and task["conflict"] and kind == "change":
+                for k in planning.DEFAULTS:
+                    if any(h[k] != task[k] for h in task["heads"]) and k not in fields:
+                        raise ValueError("请明确选择有冲突的任务属性 · " + k)
+            event.update(
+                planning.fields(fields if kind in ("create", "change") else {}, task)
+            )
+            if event["parent"]:
+                parent = next(
+                    (t for t in view["tasks"] if t["id"] == event["parent"]), None
+                )
+                if parent:
+                    recipients.update([parent["creator"], parent["owner"]])
         recipients.add(event.get("owner", ""))
         event["to"] = sorted(recipients - {"", me})
     check(event)
@@ -368,14 +435,28 @@ def edit(head: str, kind: str, fields: dict) -> str:
     changes = {
         path: blob for path in [storage.event_path(event), *storage.projection(event)]
     }
+    if kind == "upload":
+        changes[library.blob_path(event)] = event["blob"]
     if kind in ("create", "change", "note", "archive", "restore"):
         card = make_card(previous + [event], project)
-        if task:
-            changes[storage.card_path(task)] = None
-        changes[storage.card_path(card)] = storage.object_id(git, card)
+        if kind in ("create", "change", "restore"):
+            planning.validate_change(card, task, project, view)
+        write_card(changes, card, task)
     new = commit_events(changes, [head], f"board: {kind} {event.get('task', key)}")
     advance(head, new)
     return key
+
+
+def write_card(changes: dict, card: dict, old: dict | None) -> None:
+    if old:
+        changes[storage.card_path(old)] = None
+        if old["archived"]:
+            changes[planning.archive_path(old["id"])] = None
+    changes[storage.card_path(card)] = storage.object_id(git, card)
+    if card["archived"]:
+        changes[planning.archive_path(card["id"])] = storage.object_id(
+            git, planning.archive_link(card)
+        )
 
 
 def pull(head: str) -> str:
@@ -470,7 +551,9 @@ def merge(head: str, remote: str) -> str:
         require(storage.event_path(event) == path, "错误的事件路径")
         for filename in storage.projection(event):
             changes[filename] = blob
-        if event["kind"] == "project":
+        if event["kind"] == "upload":
+            changes[library.blob_path(event)] = event["blob"]
+        elif event["kind"] == "project":
             projects[event["id"]] = project_record(event)
         elif event["kind"] in ("create", "change", "note", "archive", "restore"):
             tid = event.get("task", event["id"])
@@ -484,9 +567,7 @@ def merge(head: str, remote: str) -> str:
     for tid, history in affected.items():
         history.sort(key=order)
         card = make_card(history, projects[history[0]["project"]])
-        if tid in cards:
-            changes[storage.card_path(cards[tid])] = None
-        changes[storage.card_path(card)] = storage.object_id(git, card)
+        write_card(changes, card, cards.get(tid))
     return commit_events(changes, [head, remote], "board: merge team updates")
 
 
@@ -498,6 +579,9 @@ def action(kind: str, fields: dict) -> dict:
             fields["connection"] == settings.connection(CONFIG),
             "连接已切换，请刷新看板",
         )
+    if kind == "language":
+        languages.save(fields["language"])
+        return dict(language=languages.preference())
     if kind == "configure":
         settings.save(fields)
         connect()
@@ -524,6 +608,12 @@ def dispatch(kind: str, fields: dict) -> dict:
         "create",
     ):
         require(fields["revision"] == head, "本地看板已变化，请刷新后重试")
+    if kind == "report":
+        return reports.build(git, head, overview(head, identity(), True), fields)
+    if kind == "download":
+        return library.download(
+            head, overview(head, identity(), False)["library"], fields["resource"], git
+        )
     if kind == "detail":
         return {"history": history_for(head, fields["task"])}
     if kind == "mail":
@@ -544,6 +634,7 @@ def dispatch(kind: str, fields: dict) -> dict:
     require(
         kind
         in (
+            *library.KINDS,
             "project",
             "create",
             "change",
@@ -613,9 +704,19 @@ def synchronize(saved: bool = False) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    global LANG
+    first = argparse.ArgumentParser(add_help=False)
+    first.add_argument("--lang", choices=languages.CHOICES)
+    selected = first.parse_known_args()[0].lang
+    LANG = selected if selected in ("zh-CN", "en") else languages.current()
+    parser = argparse.ArgumentParser(
+        prog="team-board",
+        formatter_class=argparse.RawTextHelpFormatter,
+        parents=[first],
+    )
 
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("language").add_argument("language", choices=languages.CHOICES)
     for name in ("pull", "push", "sync", "serve"):
         commands.add_parser(name)
     config = commands.add_parser("configure")
@@ -638,13 +739,38 @@ def main() -> None:
     for kind in ("read", "file", "unfile"):
         commands.add_parser(kind).add_argument("message")
     commands.add_parser("ui", help="在浏览器中打开看板")
+    report = commands.add_parser("report")
+    report.add_argument("project")
+    report.add_argument("--since", "--from")
+    report.add_argument("--until", "--to")
+    report.add_argument("--csv", action="store_true")
+    report.add_argument("--cached", action="store_true")
+    role = commands.add_parser("role")
+    role.add_argument("project")
+    role.add_argument("subject")
+    role.add_argument("role", choices=library.ROLES)
+    for op in ("library", "mkdir", "upload"):
+        command = commands.add_parser(op)
+        command.add_argument("project")
+        command.add_argument("--folder")
+        if op == "mkdir":
+            command.add_argument("name")
+        if op == "upload":
+            command.add_argument("path", type=Path)
+    get = commands.add_parser("download")
+    get.add_argument("resource")
+    get.add_argument("--output", type=Path, required=True)
     show = commands.add_parser("show")
-    for read in (show, inbox):
+    for read in (show, inbox, commands.choices["library"], get):
         read.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     show.add_argument("--archived", action="store_true")
     show.add_argument("--mine", action="store_true")
     show.add_argument("--project")
     show.add_argument("--task")
+    show.add_argument("--parent")
+    show.add_argument("--priority", type=str.upper, choices=planning.PRIORITIES)
+    show.add_argument("--blocked", action="store_true")
+    show.add_argument("--overdue", action="store_true")
     for name in (
         "project",
         "create",
@@ -665,17 +791,48 @@ def main() -> None:
             cmd.add_argument("task")
         if name in ("create", "change"):
             cmd.add_argument("--owner")
+            cmd.add_argument("--priority", type=str.upper, choices=planning.PRIORITIES)
+            for key, flag in (
+                ("resources", "resource"),
+                ("parent", "parent"),
+                ("due", "due"),
+                ("depends_on", "depends-on"),
+            ):
+                group = cmd.add_mutually_exclusive_group()
+                group.add_argument(
+                    "--" + flag,
+                    dest=key,
+                    action="append" if key in ("depends_on", "resources") else "store",
+                )
+                if name == "change":
+                    group.add_argument(
+                        "--clear-"
+                        + (
+                            {
+                                "depends_on": "dependencies",
+                                "resources": "resources",
+                            }.get(key, flag)
+                        ),
+                        dest=key,
+                        action="store_const",
+                        const=planning.DEFAULTS[key],
+                    )
         if name == "change":
             cmd.add_argument("--stage")
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
             cmd.add_argument("--note", required=name != "create")
+    languages.describe(parser, commands, LANG)
     args = parser.parse_args()
+    if args.command == "language":
+        languages.save(args.language)
+        print(json.dumps({"language": args.language}))
+        return
     if args.command == "configure" and args.url_stdin:
         import getpass
 
         args.url = (
-            getpass.getpass("仓库地址（隐藏输入） ")
+            getpass.getpass(languages.translate("仓库地址（隐藏输入） ", LANG))
             if sys.stdin.isatty()
             else sys.stdin.readline().rstrip("\r\n")
         )
@@ -685,12 +842,42 @@ def main() -> None:
 
         serve(snapshot, action, open_browser=args.command == "ui")
         return
-    if args.command in ("show", "inbox") and REPO and not args.cached:
+    if (
+        args.command in ("show", "inbox", "library", "download", "report")
+        and REPO
+        and not args.cached
+    ):
         try:
             action("pull", {})
         except (ValueError, OSError, subprocess.TimeoutExpired):
-            print("远端拉取失败，显示本地缓存。", file=sys.stderr)
-    if args.command == "inbox":
+            print(
+                languages.translate("远端拉取失败，显示本地缓存。", LANG),
+                file=sys.stderr,
+            )
+    if args.command == "upload":
+        args.name = args.path.name
+        with args.path.open("rb") as f:
+            args.content = f.read(library.LIMIT + 1)
+    if args.command == "report":
+        result = action("report", vars(args))
+        if args.csv:
+            print(reports.export(result), end="")
+            return
+    elif args.command == "download":
+        content = action("download", {"resource": args.resource})
+        with args.output.open("xb") as f:
+            f.write(content)
+        result = dict(path=str(args.output), size=len(content))
+    elif args.command == "library":
+        view = snapshot()
+        library.project_for(view, args.project)
+        result = [
+            item
+            for item in view["library"]
+            if item["project"] == args.project
+            and (args.folder is None or item["folder"] == args.folder)
+        ]
+    elif args.command == "inbox":
         result = [
             e
             for e in snapshot()["inbox"]
@@ -708,6 +895,10 @@ def main() -> None:
             and (not args.mine or any(e["owner"] == result["me"] for e in t["heads"]))
             and (not args.project or t["project"] == args.project)
             and (not args.task or t["id"] == args.task)
+            and (not args.parent or t["parent"] == args.parent)
+            and (not args.priority or t["priority"] == args.priority)
+            and (not args.overdue or t["overdue"])
+            and (not args.blocked or t["blocked"])
         ]
         if args.task:
             require(result["tasks"], "找不到任务")
@@ -717,12 +908,14 @@ def main() -> None:
             args.command, {k: v for k, v in vars(args).items() if v is not None}
         )
         result["revision"] = ref(LOCAL)
+        result["message"] = languages.translate(result["message"], LANG)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.command in ("sync", "push") and not result["synced"]:
         sys.exit(1)
 
 
 if __name__ == "__main__":
+    LANG = languages.current()
     try:
         main()
     except KeyboardInterrupt:
@@ -736,4 +929,4 @@ if __name__ == "__main__":
         OSError,
         subprocess.TimeoutExpired,
     ) as exc:
-        sys.exit(f"看板操作失败 · {exc}")
+        sys.exit(languages.translate(f"看板操作失败 · {exc}", LANG))

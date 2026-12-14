@@ -1,0 +1,123 @@
+"""Local-only display preference. Never translate project or task content."""
+
+from __future__ import annotations
+import json
+import os
+import tempfile
+from pathlib import Path
+
+import settings
+
+CHOICES = ("auto", "zh-CN", "en")
+EN = json.loads(Path(__file__).with_name("en.json").read_text(encoding="utf-8"))
+
+
+def preference() -> str:
+    path = settings.HOME / "language"
+    return path.read_text().strip() if path.exists() else "auto"
+
+
+def save(value: str) -> None:
+    if value not in CHOICES:
+        raise ValueError("Unsupported language")
+    settings.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=settings.HOME, mode="w", delete=False) as f:
+        f.write(value)
+    os.replace(f.name, settings.HOME / "language")
+
+
+def current() -> str:
+    pref = preference()
+    if pref != "auto":
+        return pref
+    loc = os.getenv("LC_ALL") or os.getenv("LC_MESSAGES") or os.getenv("LANG", "")
+    return (
+        "zh-CN"
+        if loc.lower().startswith(("zh", "c.", "posix")) or loc in ("C", "")
+        else "en"
+    )
+
+
+def translate(message: str, lang: str) -> str:
+    if lang != "en":
+        return message
+    for zh in sorted(EN, key=len, reverse=True):
+        if zh in message:
+            message = message.replace(zh, EN[zh])
+    return message
+
+
+COMMANDS = {
+    "report": "项目报表",
+    "configure": "仓库设置",
+    "ui": "打开看板",
+    "serve": "启动本机看板服务",
+    "pull": "拉取团队看板",
+    "push": "推送更新",
+    "sync": "立即同步",
+    "project": "新建项目",
+    "create": "创建任务",
+    "change": "更新任务",
+    "note": "追加上下文",
+    "show": "查看任务",
+    "archive": "归档任务",
+    "restore": "恢复任务",
+    "role": "设置项目角色",
+    "library": "项目资料库",
+    "mkdir": "新建文件夹",
+    "upload": "上传文件",
+    "download": "下载文件",
+    "message": "发消息",
+    "inbox": "收件箱",
+    "file": "归档消息",
+    "unfile": "恢复消息",
+    "read": "标为已读",
+    "language": "显示语言",
+}
+
+
+def describe(parser, commands, lang):
+    def tr(text):
+        return translate(text, lang)
+
+    parser.description = tr("Git 团队看板")
+    parser.epilog = "\n".join(
+        f"{cmd:12} {tr(label)}" for cmd, label in COMMANDS.items()
+    )
+    labels = {
+        "--since": "开始日期",
+        "--until": "结束日期",
+        "--csv": "导出 CSV",
+        "--due": "截止日期 YYYY-MM-DD",
+        "--priority": "优先级 P0–P3",
+        "--parent": "父任务编号",
+        "--depends-on": "前置任务编号，可重复",
+        "--resource": "资料编号，可重复",
+        "--blocked": "仅显示受阻任务",
+        "--overdue": "仅显示逾期任务",
+        "--owner": "负责人邮箱",
+        "--note": "交接上下文",
+        "--folder": "文件夹编号",
+        "--notify": "通知邮箱，可重复",
+        "--clear-parent": "解除父任务",
+        "--clear-dependencies": "清空前置任务",
+        "--clear-due": "清空截止日期",
+        "--clear-resources": "解除资料关联",
+        "--lang": "显示语言",
+    }
+    for cmd, sub in [("", parser), *commands.choices.items()]:
+        if cmd:
+            sub.description = tr(COMMANDS[cmd])
+        if cmd == "role":
+            sub.epilog = tr("使用 * 选择未列名成员")
+        if lang == "zh-CN":
+            sub._positionals.title = "位置参数"
+            sub._optionals.title = "选项"
+        for option in sub._actions:
+            flag = option.option_strings[0] if option.option_strings else ""
+            if flag in labels:
+                option.help = tr(labels[flag])
+            elif flag == "-h" and lang == "zh-CN":
+                option.help = "显示帮助并退出"
+            elif option.help:
+                option.help = tr(option.help)

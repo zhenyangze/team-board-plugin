@@ -68,7 +68,9 @@ def test_ui(tmp):
             if os.environ.get("BROWSER_BIN"):
                 opts["executable_path"] = os.environ["BROWSER_BIN"]
             browser = p.chromium.launch(**opts)
-            page = browser.new_page(viewport={"width": 1420, "height": 855})
+            page = browser.new_page(
+                locale="zh-CN", viewport={"width": 1420, "height": 855}
+            )
             page.set_default_timeout(4000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -132,11 +134,77 @@ def test_ui(tmp):
             click("创建任务")
             assert run("show", "--cached")["pending"]
             offline.rename(repo)
-            page.locator("#status").filter(has_text="已同步").wait_for(
-                timeout=26000
-            )
+            page.locator("#status").filter(has_text="已同步").wait_for(timeout=26000)
             assert len(peer("show")["tasks"]) == 10
             assert not run("show")["pending"]
+            click("资料库")
+            click("新建文件夹")
+            page.locator("dialog input[name=name]").fill("验收文档")
+            click("保存")
+            click("打开")
+            click("上传文件")
+            page.locator("input[type=file]").set_input_files(
+                {"name": "guide.md", "mimeType": "text/markdown", "buffer": b"launch"}
+            )
+            click("保存")
+            page.locator("dialog").wait_for(state="hidden")
+            with page.expect_download() as dl:
+                click("下载")
+            assert dl.value.path().read_bytes() == b"launch"
+            click("看板")
+            click("成员筛选器")
+            click("＋ 添加子任务")
+            page.locator("input[name=title]").fill("验证新成员")
+            page.locator("select[name=priority]").select_option("P0")
+            page.locator("input[name=due]").fill("2025-12-20")
+            page.locator("input[name=owner]").fill("peer@example.org")
+            for field, term in [
+                ("depends_on", "任务历史导出"),
+                ("resources", "guide.md"),
+            ]:
+                box = page.locator("[data-picker=" + field + "]")
+                box.locator("summary").click()
+                box.locator("button").filter(has_text=term).first.click()
+            click("创建任务")
+            card = page.locator(".card").filter(has_text="验证新成员")
+            assert all(
+                text in card.inner_text() for text in ("受阻", "已逾期", "P0", "资料 1")
+            )
+            card.click()
+            page.locator("dialog .linkItem").filter(has_text="guide.md").wait_for()
+            click("×")
+            click("成员与权限")
+            click("设置成员")
+            page.locator("[name=subject]").fill("reviewer@example.org")
+            page.locator("[name=role]").select_option("viewer")
+            click("保存角色")
+            page.get_by_text("reviewer@example.org", exact=True).wait_for()
+            click("报表")
+            page.locator("table").first.wait_for()
+            with page.expect_download() as dl:
+                click("导出 CSV")
+            assert "peer@example.org" in dl.value.path().read_text()
+            if os.environ.get("SCREENSHOTS"):
+                page.locator("#toast:empty").wait_for(state="attached")
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "report.png"),
+                    full_page=True,
+                )
+            page.locator("#language").select_option("en")
+            page.get_by_text("Project report", exact=False).first.wait_for()
+            page.locator("body:not([aria-busy])").wait_for()
+            click("Board")
+            assert (
+                "Overdue"
+                in page.locator(".card").filter(has_text="验证新成员").inner_text()
+            )
+            assert "林夏" in page.locator("footer").inner_text()
+            if os.environ.get("SCREENSHOTS"):
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "english.png"),
+                    full_page=True,
+                )
+
             assert not errors, errors
             print("UI passed", len(run("show")["tasks"]))
             browser.close()

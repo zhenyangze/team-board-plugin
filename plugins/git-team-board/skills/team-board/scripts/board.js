@@ -23,7 +23,7 @@ const opt = (value, label, selected) =>
 const input = (label, name, value = "", attrs = "") =>
   `<label>${label}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
 const when = (e) =>
-  new Date(e.at).toLocaleString("zh-CN", {
+  new Date(e.at).toLocaleString(locale, {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
@@ -32,7 +32,7 @@ const when = (e) =>
 const avatar = (s) =>
   `<span class="avatar">${esc((s || "·").slice(0, 1).toUpperCase())}</span>`;
 const person = (s) =>
-  `<div class="person" title="${esc(s)}">${avatar(s)}<span class="mail">${esc(s.split("@")[0] || "待认领")}</span></div>`;
+  `<div class="person" title="${esc(s)}">${avatar(s)}<span class="mail">${esc(s.split("@")[0] || ui("待认领"))}</span></div>`;
 const dialog = $("dialog");
 let archivedMail = false,
   limit = 30;
@@ -46,7 +46,7 @@ let data,
 const project = (id) => data.projects.find((p) => p.id === id);
 const task = (id) => data.tasks.find((t) => t.id === id);
 const mine = (t) => t.heads.some((e) => e.owner === data.me);
-const done = (t) => !t.conflict && t.stage === project(t.project).stages.at(-1);
+const done = (card) => card.completed;
 function toast(text) {
   $("#toast").textContent = text;
   clearTimeout(timer);
@@ -63,18 +63,20 @@ function schedule(delay = 5000 * 2 ** Math.min(failures, 3)) {
 function showSync(synced, message = "") {
   const status = $("#status");
   status.classList.toggle("warn", synced === false);
-  status.title = message;
-  if (!data?.me) status.textContent = "未配置仓库";
+  status.title = serverMessage(message);
+  if (!data?.me) status.textContent = ui("未配置仓库");
   else if (synced === false)
     status.textContent = data.pending
-      ? "已保存到本地 · 待重试"
-      : "连接失败 · 待重试";
-  else if (data.pending) status.textContent = "等待同步";
+      ? ui("已保存到本地 · 待重试")
+      : ui("连接失败 · 待重试");
+  else if (data.pending) status.textContent = ui("等待同步");
   else if (synced)
     status.textContent = data.revision
-      ? "已同步 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false })
-      : "已连接 · 首次保存将创建分支";
-  else status.textContent = "正在检查远端";
+      ? ui("已同步") +
+        " · " +
+        new Date().toLocaleTimeString(locale, { hour12: false })
+      : ui("已连接 · 首次保存将创建分支");
+  else status.textContent = ui("正在检查远端");
 }
 async function sync(manual) {
   if (!data?.me) return configure();
@@ -84,7 +86,7 @@ async function sync(manual) {
   polling = true;
   const button = $('[data-op="sync"]');
   button.disabled = true;
-  if (manual) $("#status").textContent = "正在同步…";
+  if (manual) $("#status").textContent = ui("正在同步…");
   try {
     const response = await fetch("/api", {
       method: "POST",
@@ -100,13 +102,14 @@ async function sync(manual) {
     const result = await response.json();
     if (generation !== start || busy || archive !== (view === "archive"))
       return;
-    if (result.error || !response.ok) throw Error(result.error || "同步失败");
+    if (result.error || !response.ok)
+      throw Error(result.error || ui("同步失败"));
     failures = result.synced ? 0 : failures + 1;
     if (result.board) {
       const changed = result.board.revision !== data.revision;
       // Keep the card's original state heads while its draft is open.
       if (changed && (dialog.open || document.activeElement?.id === "search")) {
-        $("#status").textContent = "收到更新 · 编辑结束后刷新";
+        $("#status").textContent = ui("收到更新 · 编辑结束后刷新");
         return;
       }
       data = result.board;
@@ -114,12 +117,12 @@ async function sync(manual) {
       if (changed) render();
     }
     showSync(result.synced, result.message);
-    if (manual) toast(result.message);
+    if (manual) toast(serverMessage(result.message));
   } catch (e) {
     if (generation === start) {
       failures++;
       showSync(false, e.message);
-      if (manual) toast(e.message);
+      if (manual) toast(serverMessage(e.message));
     }
   } finally {
     button.disabled = false;
@@ -132,16 +135,18 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", () => schedule(0));
 dialog.addEventListener("close", () => {
-  if (!busy && $("#status").textContent.includes("收到更新")) schedule(0);
+  if (!busy && $("#status").textContent.includes(ui("收到更新"))) schedule(0);
 });
 async function api(kind, fields = {}) {
   if (busy) return;
   busy = true;
   generation++;
-  const saving = !["show", "detail", "mail", "configure"].includes(kind);
+  const saving = !["show", "detail", "mail", "configure", "language"].includes(
+    kind,
+  );
   if (saving) {
-    $("#status").textContent = "正在保存并同步…";
-    if (dialog.open) $("#error").textContent = "正在保存并同步…";
+    $("#status").textContent = ui("正在保存并同步…");
+    if (dialog.open) $("#error").textContent = ui("正在保存并同步…");
   }
   document.body.setAttribute("aria-busy", "true");
   try {
@@ -156,13 +161,18 @@ async function api(kind, fields = {}) {
         ...fields,
       }),
     });
-    if (response.status === 403) throw Error("请从 Codex 重新打开看板");
+    if (response.status === 403) throw Error(ui("请从 Codex 重新打开看板"));
     const result = await response.json();
     if (result.error) throw Error(result.error);
     if (kind === "detail") return details(fields.task, result.history);
     if (kind === "mail")
       return (
-        modal("消息全文", '<p class="bodytext"></p>', "dismiss", "关闭"),
+        modal(
+          ui("消息全文"),
+          '<p class="bodytext"></p>',
+          "dismiss",
+          ui("关闭"),
+        ),
         ($(".bodytext").textContent = result.body)
       );
     if (dialog.open) dialog.close();
@@ -171,6 +181,12 @@ async function api(kind, fields = {}) {
       query = filter = "";
     }
     data = result.board;
+    language();
+    if (kind === "project" || kind === "configure") {
+      panel = "board";
+      folder = "";
+      facet = "";
+    }
     if (kind === "project") view = result.id;
     if (!view) view = data.projects[0]?.id || "";
     render();
@@ -179,13 +195,13 @@ async function api(kind, fields = {}) {
     if (kind === "configure" || kind === "show") failures = 0;
     showSync(result.synced, result.message);
     schedule(result.synced === undefined ? 0 : undefined);
-    if (result.message) toast(result.message);
+    if (result.message) toast(serverMessage(result.message));
     if (!data.me) configure();
   } catch (e) {
-    if (saving) $("#status").textContent = "请核对保存结果";
+    if (saving) $("#status").textContent = ui("请核对保存结果");
     schedule(0);
-    if (dialog.open) $("#error").textContent = e.message;
-    else toast(e.message);
+    if (dialog.open) $("#error").textContent = serverMessage(e.message);
+    else toast(serverMessage(e.message));
   } finally {
     busy = false;
     document.body.removeAttribute("aria-busy");
@@ -204,17 +220,17 @@ function render() {
     nav(
       "mine",
       "mine",
-      "我的任务",
+      ui("我的任务"),
       data.tasks.filter((t) => mine(t) && !done(t)).length,
     ) +
     nav(
       "inbox",
       "box",
-      "收件箱",
+      ui("收件箱"),
       data.inbox.filter((e) => !e.read && !e.archived).length,
     ) +
-    nav("archive", "project", "归档任务", 0) +
-    `<div class="between">团队项目 ${btn("project", "＋", "", "plain")}</div>` +
+    nav("archive", "project", ui("归档任务"), 0) +
+    `<div class="between">${ui("团队项目")} ${btn("project", "＋", "", "plain")}</div>` +
     data.projects
       .map((p) =>
         nav(
@@ -226,7 +242,7 @@ function render() {
       )
       .join("");
   $("#account").innerHTML =
-    btn("configure", icon("settings") + "仓库设置") +
+    btn("configure", icon("settings") + ui("仓库设置")) +
     `<div class="person">${avatar(c.name)}<div>${esc(c.name)}<br><small>${esc(c.email)}</small></div></div>`;
   $("#branch").innerHTML =
     icon("branch") +
@@ -235,16 +251,19 @@ function render() {
         .split(/[/:]/)
         .filter(Boolean)
         .at(-1)
-        ?.replace(/\.git$/, "") || "未连接",
+        ?.replace(/\.git$/, "") || ui("未连接"),
     ) +
     " / " +
     esc(c.branch);
   const p = project(view),
     page = $("#page");
   if (view === "inbox") return inbox();
+  if (p && panel === "report") return reportView(p);
+  if (p && panel === "members") return members(p);
+  if (p && panel === "library") return libraryView(p);
   if (!p && view !== "mine" && view !== "archive") {
-    page.innerHTML = `<div class="empty"><h2>开始团队协作</h2><p>看板会自动同步。创建第一个项目即可开始。</p>
-    ${btn("project", "新建项目", "", "primary")}</div>`;
+    page.innerHTML = `<div class="empty"><h2>${ui("开始团队协作")}</h2><p>${ui("看板会自动同步。创建第一个项目即可开始。")}</p>
+    ${btn("project", ui("新建项目"), "", "primary")}</div>`;
     return;
   }
   const list = data.tasks.filter(visible);
@@ -256,23 +275,30 @@ function render() {
     ),
   ].sort();
   const conflicts = data.tasks.filter((t) => t.conflict);
-  page.innerHTML = `<div class="between"><h1>${esc(p?.name || (view === "archive" ? "归档任务" : "我的任务"))}</h1>${p ? btn("create", "＋ 新建任务", "", "primary") : btn("project", "＋ 新建项目")}</div>
-  <div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · 已完成 ${completed} / ${list.length}
-  ${conflicts.length ? btn("task", "有 " + conflicts.length + " 项冲突待确认", conflicts[0].id, "warn") : ""}</div>
+  page.innerHTML =
+    (p ? tabs(p) : "") +
+    `<div class="between"><h1>${esc(p?.name || (view === "archive" ? ui("归档任务") : ui("我的任务")))}</h1>${p ? (writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : "") : btn("project", ui("＋ 新建项目"))}</div>
+  <div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${ui("已完成")} ${completed} / ${list.length}
+  ${conflicts.length ? btn("task", conflicts.length + " " + ui("项冲突待确认"), conflicts[0].id, "warn") : ""}</div>
   <div class="between tools">
   ${
     p
       ? `<div class="segment">${[
-          ["", "全部任务"],
-          ["mine", "只看我的"],
-          ["none", "待认领"],
+          ["", ui("全部任务")],
+          ["mine", ui("只看我的")],
+          ["none", ui("待认领")],
         ]
           .map(([v, l]) => btn("filter", l, v, filter === v ? "active" : ""))
           .join("")}</div>`
-      : "跨项目任务"
+      : ui("跨项目任务")
   }
-  <div class="row">${p ? `<select aria-label="负责人筛选" id="owner">${opt("", "全部负责人", "") + owners.map((o) => opt(o, o, filter)).join("")}</select>` : ""}
-  <input type="search" id="search" placeholder="搜索任务或最新摘要" value="${esc(query)}"></div></div><div id="cards"></div>`;
+  <div class="row">${p ? `<select aria-label="${ui("负责人筛选")}" id="owner">${opt("", ui("全部负责人"), "") + owners.map((o) => opt(o, o, filter)).join("")}</select>` : ""}
+  <select id="facet" aria-label="${ui("筛选任务")}">${[["", ui("全部优先级")], ["overdue", ui("已逾期")], ["blocked", ui("受阻")], ["child", ui("子任务")], ...priorities.map((k) => [k, priorityLabel(k)])].map(([val, name]) => opt(val, ui(name), facet)).join("")}</select>
+  <input type="search" id="search" placeholder="${ui("搜索任务或最新摘要")}" value="${esc(query)}"></div></div><div id="cards"></div>`;
+  $("#facet").onchange = (e) => {
+    facet = e.target.value;
+    cards();
+  };
   $("#search").oninput = (e) => {
     query = e.target.value;
     cards();
@@ -293,6 +319,9 @@ function cards() {
   const list = data.tasks.filter(
     (t) =>
       visible(t) &&
+      (!facet ||
+        facet === t.priority ||
+        (facet === "child" ? t.parent : t[facet])) &&
       (!filter ||
         (filter === "mine"
           ? mine(t)
@@ -309,10 +338,12 @@ function cards() {
     return btn(
       "task",
       `<div class="between"><span class="mono">#${t.id.slice(0, 6)}</span><small>${when(latest)}</small></div>
-    ${t.conflict ? '<strong class="warn">需确认并发修改</strong>' : ""}
+    ${t.conflict ? '<strong class="warn">' + ui("需确认并发修改") + "</strong>" : ""}
     ${!p ? `<small>${esc(project(t.project).name) + " " + esc(t.archived)} · ${esc(t.stage)}</small>` : ""}
-    <h3>${esc(t.title)}</h3><p>${esc(latest.note || "暂无上下文")}</p>
-    <div class="between">${person(t.owner)}<small>${t.count} 条记录</small></div>`,
+    ${badges(t)}
+    ${t.parent ? `<small>↳ ${esc(taskName(t, t.parent))}</small>` : ""}
+    <h3>${esc(t.title)}</h3><p>${esc(latest.note || ui("暂无上下文"))}</p>
+    <div class="between">${person(t.owner)}<small>${t.count} ${ui("条记录")}</small></div>`,
       t.id,
       "card",
     );
@@ -320,8 +351,8 @@ function cards() {
   const columns = p
     ? p.stages
     : view === "archive"
-      ? ["已归档"]
-      : ["待处理", "已完成"];
+      ? [ui("已归档")]
+      : [ui("待处理"), ui("已完成")];
   $("#cards").innerHTML =
     '<div class="lanes">' +
     columns
@@ -329,8 +360,8 @@ function cards() {
         const items = list.filter((t) =>
           p ? t.stage === name : view === "archive" || done(t) === Boolean(i),
         );
-        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(name)}</div><span class="count">${items.length}</span></div>
-    ${items.slice(0, limit).map(card).join("") + (items.length > limit ? btn("more", "加载更多") : "") || '<div class="empty">暂无任务</div>'}</section>`;
+        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${items.length}</span></div>
+    ${items.slice(0, limit).map(card).join("") + (items.length > limit ? btn("more", ui("加载更多")) : "") || '<div class="empty">' + ui("暂无任务") + "</div>"}</section>`;
       })
       .join("") +
     "</div>";
@@ -340,45 +371,53 @@ function inbox() {
     (e) => e.archived === archivedMail && (!unreadOnly || !e.read),
   );
   $("#page").innerHTML =
-    `<div class="between"><h1>收件箱</h1>${btn("message", "发消息", "", "primary")}</div>
-  <div class="summary">仅显示发给 ${esc(data.me)} 的消息。仓库读者可查看全部记录。</div>
-  <div class="row tools">${btn("archivedMail", archivedMail ? "返回收件箱" : "已归档消息")}${btn("unread", unreadOnly ? "查看全部" : "只看未读")}${data.inbox.some((e) => !e.read) ? btn("read", "全部标为已读", "all") : ""}</div>` +
+    `<div class="between"><h1>${ui("收件箱")}</h1>${btn("message", ui("发消息"), "", "primary")}</div>
+  <div class="summary">${ui("仅显示发给")} ${esc(data.me)} ${ui("的消息。仓库读者可查看全部记录。")}</div>
+  <div class="row tools">${btn("archivedMail", archivedMail ? ui("返回收件箱") : ui("已归档消息"))}${btn("unread", unreadOnly ? ui("查看全部") : ui("只看未读"))}${data.inbox.some((e) => !e.read) ? btn("read", ui("全部标为已读"), "all") : ""}</div>` +
     (items
       .slice(0, limit)
       .map((e) => {
         const t = task(e.task || e.id);
         return `<article class="entry ${e.read ? "" : "unread"}"><div class="between"><strong>${esc(e.author)} · ${esc(e.by)}</strong><small>${when(e)}</small></div>
-    ${t ? `<h3>${esc(t.title)} · ${esc(e.stage || "追加上下文")} ${esc(e.owner)}</h3>` : ""}
-    <p>${esc(e.note)}</p><div class="row">${t ? btn("task", "查看任务", t.id) : ""}${e.truncated ? btn("mail", "阅读全文", e.id) : ""}${btn(e.archived ? "unfile" : "file", e.archived ? "恢复消息" : "归档消息", e.id)}${e.read ? "已读" : btn("read", "标为已读", e.id)}</div></article>`;
+    ${t ? `<h3>${esc(t.title)} · ${esc(e.stage ? stageLabel(project(t.project), e.stage) : ui("追加上下文"))} ${esc(e.owner)}</h3>` : ""}
+    <p>${esc(e.note)}</p><div class="row">${t ? btn("task", ui("查看任务"), t.id) : ""}${e.truncated ? btn("mail", ui("阅读全文"), e.id) : ""}${btn(e.archived ? "unfile" : "file", e.archived ? ui("恢复消息") : ui("归档消息"), e.id)}${e.read ? ui("已读") : btn("read", ui("标为已读"), e.id)}</div></article>`;
       })
-      .join("") || '<div class="empty">没有消息</div>') +
-    (items.length > limit ? btn("more", "加载更多") : "");
+      .join("") || '<div class="empty">' + ui("没有消息") + "</div>") +
+    (items.length > limit ? btn("more", ui("加载更多")) : "");
 }
 function modal(title, fields, kind, label, extra = "") {
+  delete dialog.dataset.dirty;
   $("#heading").textContent = title;
   $("#fields").innerHTML = fields;
   $("#error").textContent = "";
   $("#actions").innerHTML =
     extra + `<button class="primary" value="${kind}">${label}</button>`;
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
 }
 function configure() {
   const c = data.config;
   modal(
-    "仓库设置",
+    ui("仓库设置"),
     input(
-      "项目管理仓库",
+      ui("项目管理仓库"),
       "url",
       c.url,
-      'required autocomplete="off" spellcheck="false" placeholder="https://… 或 git@…"',
+      'required autocomplete="off" spellcheck="false" placeholder="https://… / git@…"',
     ) +
-      "<small>支持 HTTPS（含令牌）、SSH、主机别名、HTTP、git://、file:// 和绝对路径。令牌转存到系统凭据管理器。</small>" +
-      input("看板专用分支", "branch", c.branch, "required") +
-      input("显示名", "name", c.name, "required") +
-      input("通知邮箱", "email", c.email, "type=email required") +
-      "<small>使用同一仓库和分支即可协作。切换后原仓库未推送的内容仍保存在本机。</small>",
+      "<small>" +
+      ui(
+        "支持 HTTPS（含令牌）、SSH、主机别名、HTTP、git://、file:// 和绝对路径。令牌转存到系统凭据管理器。",
+      ) +
+      "</small>" +
+      input(ui("看板专用分支"), "branch", c.branch, "required") +
+      input(ui("显示名"), "name", c.name, "required") +
+      input(ui("通知邮箱"), "email", c.email, "type=email required") +
+      "<small>" +
+      ui("使用同一仓库和分支即可协作。切换后原仓库未推送的内容仍保存在本机。") +
+      "</small>",
     "configure",
-    "保存设置",
+    ui("保存设置"),
   );
   const url = $('input[name="url"]');
   url.addEventListener("input", () => {
@@ -387,11 +426,11 @@ function configure() {
   });
 }
 const note = (label, required = true) =>
-  `<label>${label}<textarea name="note" maxlength="30000" ${required ? "required" : ""} placeholder="记录结果、关键决定、代码或文档位置、验证情况和下一步"></textarea></label>`;
-const notify = () => input("额外通知（多个邮箱用逗号分隔）", "notify");
+  `<label>${label}<textarea name="note" maxlength="30000" ${required ? "required" : ""} placeholder="${ui("记录结果、关键决定、代码或文档位置、验证情况和下一步")}"></textarea></label>`;
+const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
 const owner = (email = "") =>
-  input("负责人邮箱（留空可认领）", "owner", email, "type=email") +
-  btn("claim", "分给我", "", "plain");
+  input(ui("负责人邮箱（留空可认领）"), "owner", email, "type=email") +
+  btn("claim", ui("分给我"), "", "plain");
 function details(id, records) {
   const t = task(id),
     p = project(t.project);
@@ -402,50 +441,93 @@ function details(id, records) {
       (
         e,
       ) => `<div class="record"><small>${esc(e.author)} · ${esc(e.by)} · ${when(e)}</small>
-  <div>${e.stage ? (e.kind === "archive" ? "归档 · " : e.kind === "restore" ? "恢复 · " : "") + esc(e.stage) + " · " + esc(e.owner || "待认领") : "追加上下文"}</div><p>${esc(e.note)}</p></div>`,
+  <div>${e.stage ? (e.kind === "archive" ? ui("归档") + " · " : e.kind === "restore" ? ui("恢复") + " · " : "") + esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || ui("待认领")) : ui("追加上下文")}</div><small>${esc(describePlan(e))}</small><p>${esc(e.note)}</p></div>`,
     )
     .join("");
   const conflict = t.conflict
-    ? `<div class="warn">多人同时修改，请核对后确认阶段和负责人。${t.heads.map((e) => `<p>${esc(e.author)} → ${esc(e.stage)} · ${esc(e.owner || "待认领")}</p>`).join("")}</div>`
+    ? `<div class="warn">${ui("多人同时修改，请核对后确认阶段和负责人。")}${t.heads.map((e) => `<p>${esc(e.author)} → ${esc(stageLabel(p, e.stage))} · ${esc(e.owner || ui("待认领"))} · ${esc(describePlan(e))}</p>`).join("")}</div>`
     : "";
-  const canEdit = t.creator === data.me || mine(t);
+  const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}"><div class="timeline">${history}</div>${conflict}`;
-  const info = "<small>仓库成员可读。自动通知任务创建者和相关负责人。</small>";
+  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${related(t, p)}<div class="timeline">${history}</div>${conflict}`;
+  const info =
+    "<small>" +
+    ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
+    "</small>";
+  if (!writable(p)) return modal(t.title, title, "dismiss", ui("关闭"));
   if (t.archived) {
-    if (!canEdit) return modal(t.title, title, "dismiss", "关闭");
-    return modal(t.title, title + note("恢复原因"), "restore", "恢复任务");
+    if (!canEdit) return modal(t.title, title, "dismiss", ui("关闭"));
+    return modal(
+      t.title,
+      title + note(ui("恢复原因")),
+      "restore",
+      ui("恢复任务"),
+    );
   }
   if (!canEdit && !claimable)
     return modal(
       t.title,
-      title + note("交接上下文") + notify() + info,
+      title + note(ui("交接上下文")) + notify() + info,
       "note",
-      "追加上下文",
+      ui("追加上下文"),
     );
   const archive =
-    canEdit && !t.conflict ? '<button value="archive">归档任务</button>' : "";
+    canEdit && !t.conflict
+      ? '<button value="archive">' + ui("归档任务") + "</button>"
+      : "";
   modal(
     t.title,
     title +
-      `<label>进度阶段<select name="stage">${p.stages.map((s) => opt(s, s, t.stage)).join("")}</select></label>` +
-      (canEdit ? owner(t.owner) : "") +
-      note("交接上下文") +
+      `<label>${ui("进度阶段")}<select name="stage">${p.stages.map((s) => opt(s, stageLabel(p, s), t.stage)).join("")}</select></label>` +
+      (canEdit ? owner(t.owner) + planForm(t) : "") +
+      note(ui("交接上下文")) +
       notify() +
       info,
     "change",
-    t.conflict ? "确认并合并" : canEdit ? "更新任务" : "认领任务",
-    archive + '<button value="note">仅追加上下文</button>',
+    t.conflict ? ui("确认并合并") : canEdit ? ui("更新任务") : ui("认领任务"),
+    archive + '<button value="note">' + ui("仅追加上下文") + "</button>",
   );
+  setupPickers(p, t);
 }
 $("form").onsubmit = (e) => {
   e.preventDefault();
+  if (busy) return;
   const fields = Object.fromEntries(new FormData(e.target));
   const kind = e.submitter?.value || $("#actions .primary").value;
   if (kind === "dismiss") return dialog.close();
   if (fields.stages) fields.stages = fields.stages.split(/[,，]/);
   if ("notify" in fields)
     fields.notify = fields.notify.split(/[,，\s]+/).filter(Boolean);
+  if (kind === "upload") {
+    const file = $("#upload").files[0];
+    if (!file || file.size > 20 * 1024 * 1024) {
+      $("#error").textContent = ui("单文件上限为 20 MiB");
+      return;
+    }
+    busy = true;
+    document.body.setAttribute("aria-busy", "true");
+    const reader = new FileReader();
+    reader.onload = () => {
+      busy = false;
+      api(kind, {
+        ...fields,
+        name: file.name,
+        content: reader.result.split(",")[1],
+      });
+    };
+    reader.onerror = () => {
+      busy = false;
+      document.body.removeAttribute("aria-busy");
+      $("#error").textContent = ui("文件读取失败");
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
+  for (const box of document.querySelectorAll("[data-picker]")) {
+    const value = JSON.parse(box.dataset.value);
+    fields[box.dataset.picker] =
+      box.dataset.picker === "parent" ? value[0] || "" : value;
+  }
   if (fields.task) {
     const t = task(fields.task);
     fields.expected = t.heads.map((h) => h.id);
@@ -453,24 +535,29 @@ $("form").onsubmit = (e) => {
     if (
       ["note", "archive"].includes(kind) &&
       ((fields.stage ?? t.stage) !== t.stage ||
-        (fields.owner ?? t.owner) !== t.owner)
+        (fields.owner ?? t.owner) !== t.owner ||
+        ["due", "priority", "parent", "depends_on", "resources"].some(
+          (k) =>
+            k in fields && JSON.stringify(fields[k]) !== JSON.stringify(t[k]),
+        ))
     ) {
-      $("#error").textContent = "阶段或负责人已修改，请先保存任务更新。";
+      $("#error").textContent = ui("任务属性已修改，请先保存任务更新。");
       return;
     }
     if (
       kind === "archive" &&
-      !confirm("归档后任务会移出当前项目，可在归档任务里恢复。确认归档？")
+      !confirm(ui("归档后任务会移出当前项目，可在归档任务里恢复。确认归档？"))
     )
       return;
     if (
       kind === "change" &&
       t.conflict &&
       !confirm(
-        "确认将双方变更合并为 " +
+        ui("确认将双方变更合并为") +
+          " " +
           fields.stage +
           " · " +
-          (fields.owner || "待认领") +
+          (fields.owner || ui("待认领")) +
           "？",
       )
     )
@@ -496,7 +583,9 @@ document.addEventListener("click", (e) => {
       break;
     case "view":
       view = id;
-      filter = query = "";
+      panel = "board";
+      folder = "";
+      filter = query = facet = "";
       limit = 30;
       if (id === "archive") api("show");
       else render();
@@ -520,42 +609,73 @@ document.addEventListener("click", (e) => {
       break;
     case "project":
       modal(
-        "新建项目",
-        input("项目名称", "name", "", "required maxlength=120") +
+        ui("新建项目"),
+        input(ui("项目名称"), "name", "", "required maxlength=120") +
           input(
-            "阶段（用逗号分隔）",
+            ui("阶段（用逗号分隔）"),
             "stages",
-            "待办, 进行中, 待验收, 已完成",
+            ui("待办, 进行中, 待验收, 已完成"),
             "required",
           ) +
-          "<small>第一列接收新任务，最后一列计入完成率。</small>",
+          "<small>" +
+          ui("第一列接收新任务，最后一列计入完成率。") +
+          "</small>",
         "project",
-        "创建项目",
+        ui("创建项目"),
       );
       break;
+    case "range":
+      range(id);
+      break;
+    case "panel":
+      panel = id;
+      folder = "";
+      render();
+      break;
+    case "folder":
+      folder = id;
+      render();
+      break;
+    case "role":
+      editRole(id);
+      break;
+    case "mkdir":
+    case "upload":
+      addItem(op);
+      break;
+    case "download":
+      download(id);
+      break;
+    case "linkedFolder":
+      if (!leaveDraft()) return;
+      dialog.close();
+      view = resource(id).project;
+      panel = "library";
+      folder = id;
+      render();
+      break;
+    case "subtask":
+      if (leaveDraft()) createTask(project(task(id).project), id);
+      break;
+    case "related":
+      if (leaveDraft()) api("detail", { task: id });
+      break;
     case "create":
-      modal(
-        "新建任务",
-        `<input type="hidden" name="project" value="${view}">` +
-          input("任务标题", "title", "", "required maxlength=120") +
-          owner() +
-          note("背景与验收标准", false) +
-          notify(),
-        "create",
-        "创建任务",
-      );
+      createTask(project(view));
       break;
     case "task":
       api("detail", { task: id });
       break;
     case "message":
       modal(
-        "发消息",
-        input("收件人邮箱（可用逗号分隔）", "notify", "", "required") +
-          note("消息内容") +
-          "<small>发送后自动同步，仓库读者可见。</small>",
+        ui("发消息"),
+        input(ui("收件人邮箱（可用逗号分隔）"), "notify", "", "required") +
+          note(ui("消息内容")) +
+          "<small>" +
+          ui("发送后自动同步，仓库读者可见。") +
+          "</small>",
         "message",
-        "发送消息",
+        ui("发送消息"),
       );
       break;
     case "read":
@@ -572,4 +692,3 @@ document.addEventListener("click", (e) => {
       api(op);
   }
 });
-api("show");
