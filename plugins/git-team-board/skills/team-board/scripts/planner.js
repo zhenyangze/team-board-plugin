@@ -196,6 +196,7 @@ async function download(id) {
 function badges(card) {
   const { priority, due, overdue } = card;
   return `<div class="badges"><span class="prio ${priority}">${esc(priorityLabel(priority))}</span>
+    ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${due ? `<span class="${overdue ? "warn" : ""}">${overdue ? t("已逾期") + " · " : ""}${esc(due)}</span>` : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
     ${card.children.length ? t("子任务") + " " + card.children_done + "/" + card.children.length : ""}
@@ -207,7 +208,7 @@ function taskName(card, id) {
 function related(card, p) {
   const links = (ids, label) =>
     ids.length
-      ? `<div class="badges"><small>${t(label)}</small>${ids.map((id) => (task(id) ? btn("related", esc(task(id).title), id) : esc(taskName(card, id)) + " (" + t("已归档") + ")")).join(" ")}</div>`
+      ? `<div class="badges"><small>${t(label)}</small>${ids.map((id) => (task(id) ? btn("related", esc(task(id).title), id) : btn("archivedTask", esc(taskName(card, id)) + " (" + t("已归档") + ")", id))).join(" ")}</div>`
       : "";
   return (
     badges(card) +
@@ -372,6 +373,7 @@ const metrics = {
   updated: "更新",
   notes: "追加记录",
   handoffs: "转交",
+  accepted: "确认接手",
   finished: "完成任务",
   active_days: "活跃天数",
 };
@@ -418,6 +420,7 @@ async function reportView(p) {
         "updated",
         "notes",
         "handoffs",
+        "accepted",
         "finished",
         "active_days",
       ]) +

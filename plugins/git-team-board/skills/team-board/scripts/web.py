@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 import secrets
 import library
 import threading
@@ -19,6 +20,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/": ("index.html", "text/html"),
         "/en.json": ("en.json", "application/json"),
         "/planner.js": ("planner.js", "text/javascript"),
+        "/collaboration.js": ("collaboration.js", "text/javascript"),
         "/preview.js": ("preview.js", "text/javascript"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
@@ -77,6 +79,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         return
                     unchanged = (
                         kind == "sync"
+                        and payload.get("today") == date.today().isoformat()
                         and result["revision"] == payload.get("revision")
                         and result["synced"]
                         and not payload.get("pending")

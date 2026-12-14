@@ -7,6 +7,7 @@ const esc = (v) =>
     .replaceAll('"', "&quot;");
 const token = location.hash.slice(1);
 const icons = {
+  focus: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17l2 2 5-5",
   box: "M3 5h18v14H3z M3 13h5l2 3h4l2-3h5",
   mine: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a8 5 0 0 1 16 0v2",
   project: "M3 5h7l2 3h9v11H3z",
@@ -93,6 +94,7 @@ async function sync(manual) {
       headers: { "X-Board": token, "Content-Type": "application/json" },
       body: JSON.stringify({
         kind: "sync",
+        today: data.today,
         connection: data.connection,
         revision: data.revision,
         pending: data.pending,
@@ -106,9 +108,16 @@ async function sync(manual) {
       throw Error(result.error || ui("同步失败"));
     failures = result.synced ? 0 : failures + 1;
     if (result.board) {
-      const changed = result.board.revision !== data.revision;
+      const changed =
+        result.board.revision !== data.revision ||
+        result.board.today !== data.today;
       // Keep the card's original state heads while its draft is open.
-      if (changed && (dialog.open || document.activeElement?.id === "search")) {
+      if (
+        changed &&
+        (dialog.open ||
+          $("#preview").open ||
+          document.activeElement?.type === "search")
+      ) {
         $("#status").textContent = ui("收到更新 · 编辑结束后刷新");
         return;
       }
@@ -179,6 +188,7 @@ async function api(kind, fields = {}) {
     if (data && data.connection !== result.board.connection) {
       view = "";
       query = filter = "";
+      resetCollaboration();
     }
     data = result.board;
     language();
@@ -218,10 +228,16 @@ function render() {
     );
   $("#nav").innerHTML =
     nav(
+      "focus",
+      "focus",
+      ui("工作台"),
+      data.tasks.filter((t) => t.focus.length).length,
+    ) +
+    nav(
       "mine",
       "mine",
       ui("我的任务"),
-      data.tasks.filter((t) => mine(t) && !done(t)).length,
+      data.tasks.filter((t) => !t.archived && mine(t) && !done(t)).length,
     ) +
     nav(
       "inbox",
@@ -237,7 +253,7 @@ function render() {
           p.id,
           "project",
           p.name,
-          data.tasks.filter((t) => t.project === p.id).length,
+          data.tasks.filter((t) => !t.archived && t.project === p.id).length,
         ),
       )
       .join("");
@@ -257,6 +273,7 @@ function render() {
     esc(c.branch);
   const p = project(view),
     page = $("#page");
+  if (view === "focus") return focusView();
   if (view === "inbox") return inbox();
   if (p && panel === "report") return reportView(p);
   if (p && panel === "members") return members(p);
@@ -274,7 +291,7 @@ function render() {
       list.flatMap((t) => t.heads.map((h) => h.owner)).filter(Boolean),
     ),
   ].sort();
-  const conflicts = data.tasks.filter((t) => t.conflict);
+  const conflicts = list.filter((t) => t.conflict);
   page.innerHTML =
     (p ? tabs(p) : "") +
     `<div class="between"><h1>${esc(p?.name || (view === "archive" ? ui("归档任务") : ui("我的任务")))}</h1>${p ? (writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : "") : btn("project", ui("＋ 新建项目"))}</div>
@@ -366,25 +383,6 @@ function cards() {
       .join("") +
     "</div>";
 }
-function inbox() {
-  const items = data.inbox.filter(
-    (e) => e.archived === archivedMail && (!unreadOnly || !e.read),
-  );
-  $("#page").innerHTML =
-    `<div class="between"><h1>${ui("收件箱")}</h1>${btn("message", ui("发消息"), "", "primary")}</div>
-  <div class="summary">${ui("仅显示发给")} ${esc(data.me)} ${ui("的消息。仓库读者可查看全部记录。")}</div>
-  <div class="row tools">${btn("archivedMail", archivedMail ? ui("返回收件箱") : ui("已归档消息"))}${btn("unread", unreadOnly ? ui("查看全部") : ui("只看未读"))}${data.inbox.some((e) => !e.read) ? btn("read", ui("全部标为已读"), "all") : ""}</div>` +
-    (items
-      .slice(0, limit)
-      .map((e) => {
-        const t = task(e.task || e.id);
-        return `<article class="entry ${e.read ? "" : "unread"}"><div class="between"><strong>${esc(e.author)} · ${esc(e.by)}</strong><small>${when(e)}</small></div>
-    ${t ? `<h3>${esc(t.title)} · ${esc(e.stage ? stageLabel(project(t.project), e.stage) : ui("追加上下文"))} ${esc(e.owner)}</h3>` : ""}
-    <p>${esc(e.note)}</p><div class="row">${t ? btn("task", ui("查看任务"), t.id) : ""}${e.truncated ? btn("mail", ui("阅读全文"), e.id) : ""}${btn(e.archived ? "unfile" : "file", e.archived ? ui("恢复消息") : ui("归档消息"), e.id)}${e.read ? ui("已读") : btn("read", ui("标为已读"), e.id)}</div></article>`;
-      })
-      .join("") || '<div class="empty">' + ui("没有消息") + "</div>") +
-    (items.length > limit ? btn("more", ui("加载更多")) : "");
-}
 function modal(title, fields, kind, label, extra = "") {
   delete dialog.dataset.dirty;
   $("#heading").textContent = title;
@@ -392,6 +390,7 @@ function modal(title, fields, kind, label, extra = "") {
   $("#error").textContent = "";
   $("#actions").innerHTML =
     extra + `<button class="primary" value="${kind}">${label}</button>`;
+  enhanceEditor(kind);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -441,7 +440,7 @@ function details(id, records) {
       (
         e,
       ) => `<div class="record"><small>${esc(e.author)} · ${esc(e.by)} · ${when(e)}</small>
-  <div>${e.stage ? (e.kind === "archive" ? ui("归档") + " · " : e.kind === "restore" ? ui("恢复") + " · " : "") + esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || ui("待认领")) : ui("追加上下文")}</div><small>${esc(describePlan(e))}</small><p>${esc(e.note)}</p></div>`,
+  <div>${e.stage ? (e.kind === "archive" ? ui("归档") + " · " : e.kind === "restore" ? ui("恢复") + " · " : "") + esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || ui("待认领")) : e.accepts ? ui("已确认接手") : ui("追加上下文")}</div><small>${esc(describePlan(e))}</small><p>${esc(e.note)}</p></div>`,
     )
     .join("");
   const conflict = t.conflict
@@ -449,7 +448,7 @@ function details(id, records) {
     : "";
   const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${related(t, p)}<div class="timeline">${history}</div>${conflict}`;
+  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${related(t, p)}<div class="timeline">${history}</div>${conflict}`;
   const info =
     "<small>" +
     ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
@@ -544,11 +543,25 @@ $("form").onsubmit = (e) => {
       $("#error").textContent = ui("任务属性已修改，请先保存任务更新。");
       return;
     }
-    if (
-      kind === "archive" &&
-      !confirm(ui("归档后任务会移出当前项目，可在归档任务里恢复。确认归档？"))
-    )
-      return;
+    if (kind === "archive") {
+      if (t.archive_impact.length) {
+        const affected = t.archive_impact.map((item) => taskName(t, item));
+        if (
+          !confirm(
+            ui("以下任务仍在等待这项工作。确认归档并保留阻塞？") +
+              "\n\n" +
+              affected.slice(0, 6).join("\n") +
+              (affected.length > 6 ? "\n…" : ""),
+          )
+        )
+          return;
+        fields.impact = t.archive_impact;
+        fields.allow_blocking = true;
+      } else if (
+        !confirm(ui("归档后任务会移出当前项目，可在归档任务里恢复。确认归档？"))
+      )
+        return;
+    }
     if (
       kind === "change" &&
       t.conflict &&
@@ -563,7 +576,12 @@ $("form").onsubmit = (e) => {
     )
       return;
   }
-  api(kind, fields);
+  const claim =
+    kind === "change" &&
+    !task(fields.task)?.owner &&
+    fields.owner === data.me &&
+    !task(fields.task)?.conflict;
+  api(claim ? "claim" : kind, fields);
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-op]");
@@ -573,13 +591,30 @@ document.addEventListener("click", (e) => {
     return configure();
   switch (op) {
     case "close":
-      dialog.close();
+      if (leaveDraft()) dialog.close();
+      break;
+    case "accept":
+      if (dialog.dataset.dirty)
+        $("#error").textContent = ui("请先保存当前编辑，再确认接手。");
+      else api("accept", { task: id, assignment: task(id).handoff.id });
+      break;
+    case "outline":
+      insertOutline();
+      break;
+    case "focusFilter":
+      focusFilter = id;
+      limit = 30;
+      focusView();
+      break;
+    case "archivedTask":
+      if (leaveDraft()) openArchivedTask(id);
       break;
     case "configure":
       configure();
       break;
     case "claim":
       $('[name="owner"]').value = data.me;
+      dialog.dataset.dirty = "1";
       break;
     case "view":
       view = id;
@@ -592,7 +627,9 @@ document.addEventListener("click", (e) => {
       break;
     case "more":
       limit += 30;
-      view === "inbox" ? inbox() : cards();
+      if (view === "focus") focusView();
+      else if (view === "inbox") inbox();
+      else cards();
       break;
     case "archivedMail":
       archivedMail = !archivedMail;
@@ -674,7 +711,13 @@ document.addEventListener("click", (e) => {
       );
       break;
     case "read":
-      api("read", { message: id });
+      if (id === "all") {
+        const selected = filteredMail()
+          .filter((e) => !e.read)
+          .slice(0, limit)
+          .map((e) => e.id);
+        if (selected.length) api("read", { message: id, selected });
+      } else api("read", { message: id });
       break;
     case "unread":
       unreadOnly = !unreadOnly;
