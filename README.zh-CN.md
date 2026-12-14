@@ -97,6 +97,18 @@ team-board read all --project PID
 
 归档未完成的前置任务或子任务前，会列出仍在等待它的任务。建议先完成或解除依赖。如果确定要保留阻塞，可在界面再次确认，或执行 `team-board archive TID --allow-blocking --note "暂缓"`。归档不会把等待项变为已完成。
 
+## 复制任务给 Agent
+
+点任务卡片右上角的复制图标，或在任务详情里点「复制上下文」，再粘贴给可信的 Agent。向团队外部分享前请先检查内容。如果浏览器不允许自动复制，会弹出已选中的文本，供手动复制。
+
+复制以本机看板已保存的内容为准。包括原始描述、状态、负责人、优先级、截止日期、关联任务、最近进展、最新交付证据和可见评论。附件列出名称和资料编号，不嵌入文件内容。草稿、已撤回评论不参与复制。长内容会标明节选，附有读取完整任务的命令。需要最新远端信息时可先点「立即同步」。
+
+```sh
+team-board context TID --prompt
+```
+
+命令行按所选语言输出纯文本。加 `--cached` 仅读本机副本。复制不会认领任务、修改进度或自动发送给其他服务。
+
 ## 开发时同步任务进度
 
 可以直接告诉 Codex **「开发看板任务 TID，附上测试报告，完成后等我验收。」** 把 `TID` 换成任务编号。启用 Skill 后，明确要求执行某个看板任务，就包含了维护该卡片进度的授权。Codex 会核对负责人、依赖、评论和已有交付记录，按实际进展更新卡片，最后报告所处阶段和 Git 同步结果。仅查询、制定计划或没有关联看板任务的普通开发，不会触发这些写入。也可以明确要求「只在本地处理」。
@@ -295,6 +307,10 @@ team-board role PID lin@example.org inherit
 
 ## 项目资料库
 
+黄色文件夹置顶，显示直属内容数量。文件显示格式图标、扩展名和大小。点名称进入文件夹或预览文件。搜索范围可选「当前目录」或「整个项目」，支持按名称、编号或上传者搜索，按类型过滤，按名称、添加时间或大小排序。点击跨目录搜索结果下方的路径可进入所在目录，点「返回」恢复原筛选和页码。
+
+资料库和关联文件夹侧栏每页最多渲染 50 条，输入页码可直接跳转。浏览器对全部资料的元数据建立本地索引，翻页不用重新拉取 Git。
+
 支持多级文件夹、二进制上传和下载。单文件上限 20 MiB。文件内容使用 Git blob，目录和文件有固定 ID。任务可以同时关联文件和文件夹，打开文件夹时可以看到后续新增的资料。资料清单与文件内容分离，浏览任务不会把文件内容传给浏览器。Git 同步仍会下载分支历史中的文件，请控制体积。资料采用追加方式，同目录不要重名。下载命令拒绝覆盖已有文件。
 
 <details>
@@ -365,7 +381,7 @@ team-board report PID --csv > team-report.csv
 
 ## 开发验证
 
-在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py` 和 `python3 -B tests/density_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
+在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`、`python3 -B tests/density_smoke.py` 和 `python3 -B tests/library_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
 侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
 跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
 

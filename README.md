@@ -158,6 +158,18 @@ Since 1.4.0, assigning an unfinished task to someone else creates a handoff requ
 
 </details>
 
+## Copy a task to an agent
+
+Click the copy icon in the top right of a task card or **Copy context** in its details. Paste the text into an agent you trust. Review it before sharing outside your team. If the browser blocks clipboard access, it opens the selected text for manual copying.
+
+The brief uses saved data from the local board, including the original description, status, owner, priority, due date, related tasks, recent updates, latest delivery evidence and visible comments. It lists resource names and IDs without embedding file contents. It excludes unsaved drafts and withdrawn comments. It flags abbreviated content and includes the command to retrieve the full task. Sync first if you need the newest remote changes.
+
+```sh
+team-board context TID --prompt
+```
+
+The CLI prints plain text in the selected language. Use `--cached` to read the local copy. Copying does not assign a task, change its status or send it to another service.
+
 ## Track a task during development
 
 Tell Codex **“Implement board task TID. Attach the test report and leave it for QA.”** Replace `TID` with the task ID. With the skill active, asking Codex to work on a specific task includes keeping that card up to date. It checks ownership, dependencies, comments and existing evidence, records meaningful progress, and reports the resulting stage and Git sync status. Asking for a summary, planning work, or coding without identifying a board task leaves the board alone. You can also request local-only work.
@@ -313,6 +325,10 @@ The CLI tries to pull before role changes, folder creation, and uploads. Offline
 
 ## Project library
 
+Folders appear first with gold icons and direct child counts. Files show a format icon, extension and size. Click a name to open a folder or preview a file. Search the current folder or **Entire project** by name, ID or uploader. Filter by type or sort by name, newest or largest. Select a result's path to open its folder, then use **Back** to return to the previous results.
+
+The library and linked-folder preview render 50 rows per page. Enter a page number to jump. Browser filtering uses a local index of all resource metadata. Git fetches still transfer file blobs, so large repositories can take longer to sync.
+
 Create nested folders, upload files up to 20 MiB each, and link files or folders to tasks. Each item has a stable ID. Linked folders include files added later. The library keeps existing files, so choose distinct names within a folder. CLI downloads refuse to overwrite an existing file.
 
 <details>
@@ -410,6 +426,7 @@ python3 -B -m unittest discover -s tests -v
 python3 -B tests/scale_smoke.py
 python3 -B tests/ui_smoke.py
 python3 -B tests/density_smoke.py
+python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py
 python3 -B tests/collaboration_smoke.py
 python3 -B tests/discussion_smoke.py

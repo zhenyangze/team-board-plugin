@@ -2,6 +2,11 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.12.0 — 2026-12-14
+
+- Browse typed file icons and folder counts in a compact library. Search across folders, filter by type, sort, jump to pages and return to prior results. Linked folder previews also page through 50 entries at a time.
+- Copy an agent brief from the task card or details, or print it with `team-board context TID --prompt`. Saved excerpts include delivery evidence, visible comments and portable attachment references. A manual copy dialog handles blocked clipboard access.
+
 ## 1.11.0 — 2026-12-14
 
 - Project boards open in Compact view. Switch to Standard for handoff summaries. The UI and `team-board density compact|standard` share a local preference across projects.

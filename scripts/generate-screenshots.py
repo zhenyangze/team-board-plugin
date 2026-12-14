@@ -445,7 +445,7 @@ def capture(browser, tmp, locale):
             if panel == "report":
                 page.locator("#results table").last.wait_for()
             snap(panel)
-        click(f'[data-op="preview"][data-id="{ids["guide"]}"]')
+        click(f'.libOpen[data-op="preview"][data-id="{ids["guide"]}"]')
         heading = page.frame_locator("#fileBody iframe").locator("h1").inner_text()
         assert heading == ("发布检查清单" if locale == "zh-CN" else "Release checklist")
         snap("preview")
