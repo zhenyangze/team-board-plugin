@@ -42,6 +42,187 @@ class BoardTest(unittest.TestCase):
         )["id"]
         self.call("b", "pull")
 
+    def test_progress_review_and_completion(self):
+        project = self.call(
+            "a",
+            "project",
+            "Search",
+            "--stages",
+            "Open",
+            "In Progress",
+            "Blocked",
+            "In review",
+            "Done",
+        )["id"]
+        t = self.call("a", "create", project, "Search")["id"]
+        view = self.call("b", "context", t)
+        self.assertEqual(view["me"], "b@team.test")
+        self.assertEqual(view["workflow"]["review"], "In review")
+        started = self.call(
+            "b", "progress", t, "start", "--note", "Indexing", "--expected", t
+        )
+        self.assertTrue(started["synced"])
+        self.assertEqual(
+            (started["owner"], started["stage"]), ("b@team.test", "In Progress")
+        )
+        self.call("a", "progress", t, "start", "--note", "take over", fail=True)
+        self.call(
+            "b",
+            "progress",
+            t,
+            "milestone",
+            "--note",
+            "stale",
+            "--expected",
+            t,
+            fail=True,
+        )
+        update = self.call(
+            "b",
+            "progress",
+            t,
+            "milestone",
+            "--note",
+            "Index built",
+            "--expected",
+            started["id"],
+        )
+        self.assertFalse(update["stage_changed"])
+        current = self.call("a", "context", t)
+        self.assertEqual(current["task"]["heads"][0]["id"], started["id"])
+        self.assertEqual(current["last_delivery_id"], "")
+        self.assertEqual(current["history"][-1]["progress"], "milestone")
+        self.assertEqual(current["history"][-1]["kind"], "note")
+        for event, stage in (("blocked", "Blocked"), ("resume", "In Progress")):
+            result = self.call("b", "progress", t, event, "--note", "Test service")
+            self.assertEqual(result["stage"], stage)
+        file = self.root / "qa.txt"
+        file.write_text("QA evidence")
+        review = self.call(
+            "b",
+            "--lang",
+            "en",
+            "progress",
+            t,
+            "review",
+            "--summary",
+            "Search ready",
+            "--verification",
+            "2 passed",
+            "--commit",
+            "abc1234",
+            "--file",
+            file,
+            "--expected",
+            result["id"],
+        )
+        self.assertEqual(review["stage"], "In review")
+        self.assertTrue(review["synced"])
+        viewed = self.call(
+            "a", "context", t, "--with-files", "--output", self.root / "review"
+        )
+        self.assertFalse(viewed["task"]["completed"])
+        self.assertEqual(viewed["last_delivery_id"], review["id"])
+        self.assertEqual(viewed["history"][-1]["delivery"]["type"], "review")
+        self.assertEqual(viewed["history"][-1]["delivery"]["verification"], "2 passed")
+        self.assertEqual(viewed["history"][-1]["delivery"]["commits"], ["abc1234"])
+        self.assertIn("Ready for review", viewed["history"][-1]["note"])
+        self.assertEqual(
+            Path(viewed["resources"][0]["path"]).read_bytes(), file.read_bytes()
+        )
+        self.call(
+            "b", "complete", t, "--summary", "Approved", "--expected", review["id"]
+        )
+        self.assertTrue(self.call("a", "context", t)["task"]["completed"])
+        self.call("b", "progress", t, "start", "--note", "oops", fail=True)
+
+    def test_progress_default_stages_and_stale_claim(self):
+        project = self.call("a", "project", "默认")["id"]
+        t = self.call("a", "create", project, "任务")["id"]
+        self.call("b", "context", t)
+        self.call("a", "change", t, "--note", "调整范围", "--priority", "P0")
+        self.call("b", "progress", t, "start", "--note", "stale", fail=True)
+        current = self.call("b", "context", t)
+        started = self.call(
+            "b",
+            "progress",
+            t,
+            "start",
+            "--note",
+            "调研",
+            "--expected",
+            current["task"]["heads"][0]["id"],
+        )
+        self.assertEqual(started["stage"], "进行中")
+        held = self.call("b", "progress", t, "blocked", "--note", "等待服务")
+        self.assertEqual(held["stage"], "进行中")
+        reviewed = self.call("b", "progress", t, "review", "--note", "待用户确认")
+        self.assertEqual(reviewed["stage"], "待验收")
+        self.call("a", "archive", t, "--note", "搁置")
+        self.call("b", "progress", t, "resume", "--note", "no", fail=True)
+
+    def test_progress_custom_columns(self):
+        for columns in (
+            ("排队", "上线"),
+            ("Open", "Development", "Doing", "核对", "Done"),
+        ):
+            project = self.call("a", "project", columns[0], "--stages", *columns)["id"]
+            t = self.call("a", "create", project, "Task")["id"]
+            self.assertIsNone(self.call("b", "context", t)["workflow"]["active"])
+            result = self.call("b", "progress", t, "start", "--note", "work")
+            self.assertEqual(result["stage"], columns[0])
+            self.assertEqual(result["owner"], "b@team.test")
+            for stage in (columns[0], columns[-1], "missing"):
+                self.call(
+                    "b",
+                    "progress",
+                    t,
+                    "review",
+                    "--note",
+                    "oops",
+                    "--stage",
+                    stage,
+                    fail=True,
+                )
+            review = self.call("b", "progress", t, "review", "--note", "manual check")
+            self.assertEqual(review["stage"], columns[0])
+            self.assertFalse(self.call("a", "context", t)["task"]["completed"])
+            if len(columns) > 2:
+                custom = self.call(
+                    "b", "progress", t, "review", "--note", "check", "--stage", "核对"
+                )
+                self.assertEqual(custom["stage"], "核对")
+
+    def test_progress_guards(self):
+        t = self.task
+        self.call("a", "role", self.project, "b@team.test", "viewer")
+        self.call("b", "progress", t, "start", "--note", "no", fail=True)
+        self.call("a", "role", self.project, "b@team.test", "member")
+        dep = self.call("a", "create", self.project, "Prepare")["id"]
+        self.call("a", "change", t, "--depends-on", dep, "--note", "wait")
+        before = self.call("b", "context", t)
+        for event in ("start", "resume", "review"):
+            self.call("b", "progress", t, event, "--note", "no", fail=True)
+        self.assertEqual(self.call("a", "context", t)["revision"], before["revision"])
+        blocked = self.call(
+            "b", "progress", t, "blocked", "--note", "waiting for setup"
+        )
+        self.assertEqual(blocked["stage"], "计划")
+        self.call("a", "complete", dep, "--summary", "prepared")
+        started = self.call("b", "progress", t, "resume", "--note", "ready")
+        self.assertEqual(started["stage"], "开发")
+        self.call("a", "create", self.project, "child", "--parent", t)
+        self.call("b", "progress", t, "review", "--note", "early", fail=True)
+        self.call(
+            "b", "progress", t, "milestone", "--note", "password=secret", fail=True
+        )
+        self.remote.rename(self.root / "offline")
+        self.call("b", "progress", t, "milestone", "--note", "offline", fail=True)
+        self.assertEqual(
+            self.call("b", "context", t, "--cached")["task"]["heads"][0]["id"],
+            started["id"],
+        )
+
     def test_delivery_and_recovery(self):
         t = self.task
         self.git(

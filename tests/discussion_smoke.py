@@ -202,6 +202,37 @@ def check(tmp):
             page.locator("#fileBody").filter(has_text="Verified").wait_for()
             click("#closePreview")
             click("#editor [data-op=close]")
+            # A CLI review should reach a teammate's open board with its evidence.
+            review = run(peer, "create", p, "验证检索性能")["id"]
+            run(peer, "progress", review, "start", "--note", "准备回归")
+            report = tmp / "review.txt"
+            report.write_text("Review evidence")
+            run(
+                peer,
+                "progress",
+                review,
+                "review",
+                "--summary",
+                "请复核",
+                "--verification",
+                "大目录检查通过",
+                "--file",
+                report,
+            )
+            click("[data-op=sync]")
+            review_card = f'.card[data-id="{review}"]'
+            assert (
+                "待验收"
+                in page.locator(f".lane:has({review_card}) > .between").inner_text()
+            )
+            click(review_card)
+            page.locator(".deliveryEvidence").wait_for()
+            assert "请复核" in page.locator("#activity").inner_text()
+            assert "大目录检查通过" in page.locator(".deliveryEvidence").inner_text()
+            click(".deliveryEvidence .linkItem")
+            page.locator("#fileBody").filter(has_text="Review evidence").wait_for()
+            click("#closePreview")
+            click("#editor [data-op=close]")
             page.set_viewport_size({"width": 390, "height": 844})
             run(peer, "role", p, me, "viewer")
             page.locator("#language").select_option("en")

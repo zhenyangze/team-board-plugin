@@ -6,6 +6,7 @@ import argparse
 import collaboration
 import discussion
 import delivery
+import workflow
 import fcntl
 import json
 import settings
@@ -421,7 +422,20 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             if operation in delivery.WRITES:
                 require(not task["conflict"], "请先解决冲突")
                 require(not task["completed"], "任务已完成，请先重新打开")
-                if operation == "complete":
+                if operation == "progress":
+                    delivery.check_content(event["note"].encode())
+                    action = fields["event"]
+                    stage = workflow.transition(
+                        task, project["stages"], me, action, fields.get("stage")
+                    )
+                    label = languages.translate(workflow.LABELS[action], LANG)
+                    event.update(progress=action, note=f"{label} · {event['note']}")
+                    fields = dict(fields, stage=stage, owner=me)
+                    if action != "review" and not any(
+                        fields.get("delivery", {}).values()
+                    ):
+                        fields.pop("delivery", None)
+                elif operation == "complete":
                     fields = dict(
                         fields, stage=project["stages"][-1], owner=task["owner"]
                     )
@@ -474,6 +488,15 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                         == sorted(h["id"] for h in task["heads"]),
                         "任务状态已更新，请重新打开卡片核对",
                     )
+            if operation == "progress":
+                # An ordinary update appends a note without creating competing heads.
+                if (
+                    task["owner"] == me
+                    and stage == task["stage"]
+                    and fields["resources"] == sorted(task["resources"])
+                    and "delivery" not in fields
+                ):
+                    kind = event["kind"] = "note"
             event["task"] = task["id"]
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
@@ -572,20 +595,19 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     and event["owner"] != me
                 )
                 if (
-                    operation in delivery.WRITES
-                    or fields.get("delivery")
+                    operation in ("complete", "handoff")
+                    or "delivery" in fields
                     or finishing
                     or passing
                 ):
-                    intent = (
-                        operation
-                        if operation in delivery.WRITES
-                        else "complete"
-                        if finishing
-                        else "handoff"
-                        if passing
-                        else "update"
-                    )
+                    if operation == "progress":
+                        intent = action
+                    elif finishing:
+                        intent = "complete"
+                    elif passing:
+                        intent = "handoff"
+                    else:
+                        intent = "update"
                     uploads = delivery.attach(
                         event, fields, view, project["id"], intent, git, check
                     )
@@ -623,13 +645,16 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
     advance(head, new)
     if receipt is not None and operation in delivery.WRITES:
+        if operation == "progress":
+            receipt.update(progress=action, stage_changed=task["stage"] != stage)
+        evidence = event.get("delivery", {})
         receipt.update(
             task=event["task"],
             operation=operation,
-            stage=event["stage"],
-            owner=event["owner"],
-            attachments=event["delivery"]["attachments"],
-            commits=event["delivery"]["commits"],
+            stage=event.get("stage", task["stage"]),
+            owner=event.get("owner", task["owner"]),
+            attachments=evidence.get("attachments", []),
+            commits=evidence.get("commits", []),
         )
     return key
 
@@ -803,7 +828,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         try:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            if kind in ("claim", "accept"):
+            if kind in ("claim", "accept", "progress"):
                 raise ValueError("无法核对最新负责人，请联网后重试") from None
         head = ref(LOCAL)
     if "revision" in fields and kind not in (
@@ -1171,7 +1196,7 @@ def main() -> None:
         if any(t["id"] == args.task for t in view["archived_links"]):
             view = overview(head, identity(), True)
         result = delivery.context(view, args.task, discussion.detail(history))
-        result.update(revision=head, pending=head != ref(TRACK))
+        result.update(me=identity(), revision=head, pending=head != ref(TRACK))
         if args.with_files:
             result["directory"] = str(
                 delivery.export(

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import library
 import settings
+import workflow
 
-WRITES = ("complete", "handoff")
+WRITES = ("complete", "handoff", "progress")
 DETAILS = ("context", "decisions", "verification", "remaining", "next_steps")
 SECRET = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|https?://[^\s/:]+:[^\s/]+@"
@@ -107,13 +108,16 @@ def arguments(commands) -> None:
     for name in WRITES:
         cmd = commands.add_parser(name)
         cmd.add_argument("task")
+        if name == "progress":
+            cmd.add_argument("event", choices=workflow.LABELS, help="进度操作")
+            cmd.add_argument("--stage", help="指定项目的中间列")
         if name == "handoff":
             cmd.add_argument("--to", dest="owner", required=True, help="接手人邮箱")
         cmd.add_argument(
             "--summary",
             "--note",
             dest="note",
-            required=name == "complete",
+            required=name != "handoff",
             help="交付摘要",
         )
         cmd.add_argument("--context", type=Path, help="UTF-8 交接说明文件")
@@ -232,6 +236,7 @@ def context(view: dict, tid: str, detail: dict) -> dict:
         last_delivery_id=next(
             (entry["id"] for entry in reversed(history) if entry.get("delivery")), ""
         ),
+        workflow=workflow.suggest(project["stages"]),
         project={k: project[k] for k in ("id", "name", "stages", "role")},
         description=history[0]["note"],
         related=related,

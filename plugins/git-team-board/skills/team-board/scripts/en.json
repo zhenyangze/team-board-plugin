@@ -427,5 +427,18 @@
   "变更文件": "Changed files",
   "交付内容需随任务更新一起提交。": "Use Update task to save the delivery.",
   "交付内容过大，请减少附件或说明。": "Delivery too large. Reduce attachments or shorten the notes.",
-  "已交付": "Delivered"
+  "已交付": "Delivered",
+  "记录任务进度或提交验收": "Record progress or submit work for review",
+  "进度操作": "Progress event",
+  "指定项目的中间列": "Exact intermediate stage name",
+  "开始工作": "Started",
+  "阶段进展": "Milestone",
+  "工作受阻": "Blocked",
+  "恢复工作": "Resumed",
+  "提交验收": "Ready for review",
+  "请先重新打开末列任务": "Reopen the task in the last column first.",
+  "未知的进度操作": "Unknown progress event",
+  "仅当前负责人可记录进度，未分配的任务可通过 start 认领": "Only the assignee can record progress. Use start to claim an unassigned task.",
+  "请先完成前置任务或解决关联问题": "Complete prerequisites or resolve relationship issues first.",
+  "仅阶段变更可指定项目的中间列": "Use an intermediate project stage only for a stage transition."
 }

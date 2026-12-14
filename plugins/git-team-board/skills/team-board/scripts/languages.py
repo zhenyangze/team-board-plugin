@@ -48,6 +48,7 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "progress": "记录任务进度或提交验收",
     "context":"读取任务交付上下文",
     "complete":"完成任务并提交成果",
     "handoff":"转交任务",
