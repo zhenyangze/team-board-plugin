@@ -1,11 +1,11 @@
 {
   "name": "git-team-board",
-  "description": "用 Git 同步多级子任务、评论、附件与交接记录。支持回复、提及成员、个人工作台、项目报表和中英文界面。",
-  "version": "1.5.0",
+  "description": "Manage projects, subtasks, discussions, files, and handoffs on a shared Git branch. Review personal priorities and team reports in Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
+  "version": "1.5.1",
   "interface": {
-    "displayName": "Git 团队看板",
-    "shortDescription": "按项目分配任务，用 Git 同步进度和交接记录",
-    "longDescription": "用 Git 同步多级子任务、评论、附件与交接记录。支持回复、提及成员、个人工作台、项目报表和中英文界面。",
+    "displayName": "Git Team Board",
+    "shortDescription": "Track tasks and hand off work with Git",
+    "longDescription": "Manage projects, subtasks, discussions, files, and handoffs on a shared Git branch. Review personal priorities and team reports in Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
     "category": "Productivity",
     "capabilities": [
       "Read",
