@@ -7,6 +7,7 @@ from datetime import date
 import secrets
 import library
 import threading
+import updater
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -28,6 +29,11 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
+    }
+
+    # Keep each server's frontend on the same revision as its imported Python.
+    assets = {
+        key: ((root / path).read_bytes(), mime) for key, (path, mime) in files.items()
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -53,8 +59,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         def do_GET(self):
             if self.path not in files or self.headers.get("Host") != host:
                 return self.send_error(404)
-            path, mime = files[self.path]
-            self.send((root / path).read_bytes(), mime)
+            content, mime = assets[self.path]
+            self.send(content, mime)
 
         def do_POST(self):
             if (
@@ -75,6 +81,19 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     and size > 500000
                 ):
                     return self.send_error(413)
+                if kind == "plugin-update":
+                    # Keep GitHub checks out of the board transaction and its lock.
+                    if not updater.managed() and payload["mode"] == "status":
+                        self.send(b'{"managed":false}')
+                    else:
+                        self.send(
+                            json.dumps(
+                                dict(managed=True, **updater.run(payload["mode"]))
+                            ).encode()
+                        )
+                    return
+                if kind == "sync":
+                    updater.schedule()
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
                     if kind in ("report", "preview"):

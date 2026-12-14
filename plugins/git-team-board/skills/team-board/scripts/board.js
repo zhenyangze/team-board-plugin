@@ -417,6 +417,59 @@ function modal(title, fields, kind, label, extra = "") {
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
 }
+async function pluginUpdate(panel, mode = "status") {
+  const status = panel.querySelector("small");
+  const actions = panel.querySelector(".row");
+  actions.replaceChildren();
+  status.textContent = ui("正在检查插件…");
+  try {
+    const response = await fetch("/api", {
+      method: "POST",
+      headers: { "X-Board": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "plugin-update", mode }),
+    });
+    const info = await response.json();
+    if (info.error && !response.ok) throw Error(info.error);
+    if (!info.managed) {
+      panel.hidden = true;
+      return;
+    }
+    const results = {
+      current: "已是最新版本",
+      updated: "已更新，请重新打开看板并新建 Codex 会话",
+      available: "有可用更新",
+    };
+    status.textContent = [
+      `v${info.version}`,
+      info.enabled ? ui("每天自动更新") : ui("自动更新已关闭"),
+      info.checked ? new Date(info.checked * 1000).toLocaleString(locale) : "",
+      info.error ? serverMessage(info.error) : ui(results[info.result] || ""),
+      info.result === "available" ? `v${info.latest_version}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const add = (key, label) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = ui(label);
+      button.onclick = () => pluginUpdate(panel, key);
+      actions.append(button);
+    };
+    add(
+      info.enabled ? "disable" : "enable",
+      info.enabled ? "关闭自动更新" : "开启自动更新",
+    );
+    add("check", "检查更新");
+    if (info.result === "available") add("apply", "立即更新插件");
+  } catch (error) {
+    status.textContent = serverMessage(error.message);
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = ui("刷新状态");
+    retry.onclick = () => pluginUpdate(panel);
+    actions.append(retry);
+  }
+}
 function configure() {
   const c = data.config;
   modal(
@@ -437,10 +490,14 @@ function configure() {
       input(ui("通知邮箱"), "email", c.email, "type=email required") +
       "<small>" +
       ui("使用同一仓库和分支即可协作。切换后原仓库未推送的内容仍保存在本机。") +
-      "</small>",
+      "</small>" +
+      `<details id="pluginUpdates"><summary>${ui("插件更新")} · GitHub main</summary>
+        <small></small><div class="row"></div>
+        <small>zhenyangze/team-board-plugin · ${ui("更新设置仅在本机生效")}</small></details>`,
     "configure",
     ui("保存设置"),
   );
+  pluginUpdate($("#pluginUpdates"));
   const url = $('input[name="url"]');
   url.addEventListener("input", () => {
     url.type = /https?:\/\/[^/\s]*@/i.test(url.value) ? "password" : "text";
