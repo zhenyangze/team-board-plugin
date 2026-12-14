@@ -90,13 +90,17 @@ team-board show --priority P0
 | 只读 viewer | 查看和下载资料，查询任务和报表 |
 
 ```sh
+team-board roles PID
+team-board roles PID --email lin@example.org
 team-board role PID '*' viewer
 team-board role PID lin@example.org admin
 team-board role PID qa@example.org member
 team-board role PID lin@example.org inherit
 ```
 
-inherit 清除个人覆盖。角色使用插件配置邮箱，在本机按已同步的角色执行，适合防误操作。旧版客户端、离线客户端、自行填写其他人的邮箱或直接写 Git 都可能绕开限制。请全员升级。仓库读者能读取所有项目和历史，保密项目请分仓。
+`roles` 查询项目创建者、默认角色和单独授权的成员，返回的 `role` 是查询邮箱的实际角色，默认查自己。`role` 修改权限，仅限创建者。请给 `'*'` 加引号，避免被命令行展开为文件名。默认角色可设为 member 或 viewer。个人可设为 admin、member 或 viewer，inherit 清除个人覆盖。
+
+角色使用插件配置邮箱，适合防误操作。命令行设置角色、新建文件夹、上传资料前会先尝试拉取，离线时提示并沿用缓存权限。旧版客户端、离线客户端、自行填写其他人的邮箱或直接写 Git 都可能绕开限制。请全员升级。仓库读者能读取所有项目和历史，保密项目请分仓。
 
 ## 项目资料库
 
@@ -106,9 +110,14 @@ inherit 清除个人覆盖。角色使用插件配置邮箱，在本机按已同
 team-board mkdir PID "设计"
 team-board upload PID ./spec.pdf --folder FOLDER_ID
 team-board library PID
+team-board library PID --folder FOLDER_ID
+team-board library PID --task TID
 team-board change TID --resource FILE_ID --resource FOLDER_ID --note "补充设计文档"
 team-board download FILE_ID --output ./spec-copy.pdf
+team-board change TID --clear-resources --note "解除关联，资料仍保留"
 ```
+
+创建文件夹和上传文件后用返回的 `id` 代替 FOLDER_ID 和 FILE_ID。`--task` 仅列出任务直接关联的文件和文件夹，用 `--folder` 查看文件夹下一层。查询资料、下载、查角色时可加 `--cached` 仅读本机缓存。
 
 ## 项目报表
 

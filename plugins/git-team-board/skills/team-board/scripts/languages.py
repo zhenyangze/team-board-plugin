@@ -63,6 +63,7 @@ COMMANDS = {
     "archive": "归档任务",
     "restore": "恢复任务",
     "role": "设置项目角色",
+    "roles": "查看项目角色与默认权限",
     "library": "项目资料库",
     "mkdir": "新建文件夹",
     "upload": "上传文件",
@@ -109,7 +110,9 @@ def describe(parser, commands, lang):
         if cmd:
             sub.description = tr(COMMANDS[cmd])
         if cmd == "role":
-            sub.epilog = tr("使用 * 选择未列名成员")
+            sub.epilog = tr(
+                "用 '*' 设置未列名成员的默认角色（member 或 viewer），用 inherit 清除个人设置。"
+            )
         if lang == "zh-CN":
             sub._positionals.title = "位置参数"
             sub._optionals.title = "选项"

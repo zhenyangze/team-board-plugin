@@ -19,6 +19,8 @@ description: 用户需要使用 Git 团队看板、查看我的任务、接手�
 
 ## 项目协作
 
+- 先用 `team-board roles PID [--email EMAIL]` 查询创建者、默认角色、成员设置及指定邮箱的实际角色，默认查自己。用 `team-board library PID --task TID` 查询任务直接关联的资料，`team-board library PID --folder FOLDER_ID` 查看下一层目录。命令支持 --cached 读取本机缓存。
+
 - create 与 change 支持 --parent TID、--priority P0 至 P3、--due YYYY-MM-DD、可重复的 --depends-on TID 与 --resource RID。列表参数全量替换，改前先读取现有关联。清除用 --clear-parent、--clear-due、--clear-dependencies、--clear-resources。show 可按 --parent、--priority、--blocked、--overdue 过滤。
 - 查 completed、blocked_by、children、relation_issue、conflict 和 resources。前置任务未完成不得推进，子任务未完成不得标记父任务完成。使用项目原有阶段名称。并发关系环需要核对后移除错误关联。不得为了通过检查而删除真实依赖。
 - 项目创建者可用 `team-board role PID EMAIL admin|member|viewer|inherit`，对未列名成员用 `role PID '*' viewer` 或 member。只根据明确请求设置角色。插件内角色用于防误操作，Git 仓库仍决定实际读写权限。

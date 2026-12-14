@@ -322,6 +322,22 @@ class BoardTest(unittest.TestCase):
         self.call("a", "role", self.project, "b@team.test", "inherit")
         self.assertEqual(self.call("b", "show")["projects"][0]["role"], "viewer")
 
+    def test_cli_effective_roles_and_library_guards(self):
+        p = self.project
+        self.assertEqual(self.call("a", "roles", p)["role"], "owner")
+        self.call("a", "role", p, "*", "viewer")
+        self.call("b", "mkdir", p, "只读", fail=True)
+        self.assertEqual(self.call("b", "roles", p, "--cached")["role"], "viewer")
+        self.call("a", "role", p, "b@team.test", "member")
+        self.call("b", "mkdir", p, "成员目录")
+        roles = self.call("a", "roles", p, "--email", "B@TEAM.TEST")
+        self.assertEqual(roles["members"], {"b@team.test": "member"})
+        self.assertEqual(roles["role"], "member")
+        self.assertEqual(roles["default_role"], "viewer")
+        self.call("a", "role", p, "b@team.test", "inherit")
+        self.assertEqual(self.call("b", "roles", p)["role"], "viewer")
+        self.call("a", "roles", p, "--email", "invalid", fail=True)
+
     def test_library_and_concurrent_attachment(self):
         p = self.project
         folder = self.call("a", "mkdir", p, "文档")["id"]
@@ -348,7 +364,11 @@ class BoardTest(unittest.TestCase):
         )
         task = self.call("a", "show", "--task", self.task)["tasks"][0]
         self.assertEqual(set(task["resources"]), {rid, folder})
+        linked = self.call("a", "library", p, "--task", self.task)
+        self.assertEqual({e["id"] for e in linked}, {rid, folder})
+        self.call("a", "library", p, "--folder", rid, fail=True)
         other = self.call("a", "project", "其他")["id"]
+        self.call("a", "library", other, "--task", self.task, fail=True)
         self.call("a", "create", other, "越界", "--resource", rid, fail=True)
         self.call("a", "change", self.task, "--clear-resources", "--note", "解除")
         self.assertFalse(

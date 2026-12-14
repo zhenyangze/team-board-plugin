@@ -749,10 +749,18 @@ def main() -> None:
     role.add_argument("project")
     role.add_argument("subject")
     role.add_argument("role", choices=library.ROLES)
+    roles = commands.add_parser("roles")
+    roles.add_argument("project")
+    roles.add_argument("--email", help="查询指定邮箱的实际角色，默认查自己")
     for op in ("library", "mkdir", "upload"):
         command = commands.add_parser(op)
         command.add_argument("project")
-        command.add_argument("--folder")
+        location = (
+            command.add_mutually_exclusive_group() if op == "library" else command
+        )
+        location.add_argument("--folder")
+        if op == "library":
+            location.add_argument("--task", help="仅列出任务直接关联的文件和文件夹")
         if op == "mkdir":
             command.add_argument("name")
         if op == "upload":
@@ -761,7 +769,7 @@ def main() -> None:
     get.add_argument("resource")
     get.add_argument("--output", type=Path, required=True)
     show = commands.add_parser("show")
-    for read in (show, inbox, commands.choices["library"], get):
+    for read in (show, inbox, commands.choices["library"], get, roles):
         read.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     show.add_argument("--archived", action="store_true")
     show.add_argument("--mine", action="store_true")
@@ -842,18 +850,24 @@ def main() -> None:
 
         serve(snapshot, action, open_browser=args.command == "ui")
         return
-    if (
-        args.command in ("show", "inbox", "library", "download", "report")
-        and REPO
-        and not args.cached
+    read_commands = ("show", "inbox", "library", "download", "report", "roles")
+    if REPO and (
+        (args.command in read_commands and not args.cached)
+        or args.command in library.KINDS
     ):
         try:
             action("pull", {})
         except (ValueError, OSError, subprocess.TimeoutExpired):
-            print(
-                languages.translate("远端拉取失败，显示本地缓存。", LANG),
-                file=sys.stderr,
-            )
+            if args.command in library.KINDS:
+                print(
+                    languages.translate("远端拉取失败，按已缓存的角色检查权限。", LANG),
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    languages.translate("远端拉取失败，显示本地缓存。", LANG),
+                    file=sys.stderr,
+                )
     if args.command == "upload":
         args.name = args.path.name
         with args.path.open("rb") as f:
@@ -868,15 +882,30 @@ def main() -> None:
         with args.output.open("xb") as f:
             f.write(content)
         result = dict(path=str(args.output), size=len(content))
-    elif args.command == "library":
-        view = snapshot()
-        library.project_for(view, args.project)
-        result = [
-            item
-            for item in view["library"]
-            if item["project"] == args.project
-            and (args.folder is None or item["folder"] == args.folder)
-        ]
+    elif args.command in ("roles", "library"):
+        head = ref(LOCAL)
+        view = overview(head, identity(), False)
+        project = library.project_for(view, args.project)
+        if args.command == "roles":
+            result = library.role_summary(
+                project, identity() if args.email is None else args.email
+            )
+        else:
+            result = [e for e in view["library"] if e["project"] == args.project]
+            if args.task is not None:
+                events = history_for(head, args.task)
+                require(events[0].get("project") == args.project, "找不到任务")
+                linked = set(make_card(events, project)["resources"])
+                result = [e for e in result if e["id"] in linked]
+            elif args.folder is not None:
+                require(
+                    not args.folder
+                    or any(
+                        e["kind"] == "mkdir" and e["id"] == args.folder for e in result
+                    ),
+                    "找不到文件夹",
+                )
+                result = [e for e in result if e["folder"] == args.folder]
     elif args.command == "inbox":
         result = [
             e

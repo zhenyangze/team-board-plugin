@@ -39,11 +39,25 @@ def apply_roles(projects: list, events: list, email: str) -> None:
         else:
             p["members"][e["subject"]] = e["role"]
     for p in projects:
-        p["role"] = (
-            "owner"
-            if p["creator"] == email
-            else p["members"].get(email, p["default_role"])
-        )
+        p["role"] = effective_role(p, email)
+
+
+def effective_role(project: dict, email: str) -> str:
+    if email == project["creator"]:
+        return "owner"
+    return project["members"].get(email, project["default_role"])
+
+
+def role_summary(project: dict, email: str) -> dict:
+    email = settings.address(email)
+    return dict(
+        project=project["id"],
+        creator=project["creator"],
+        default_role=project["default_role"],
+        members=project["members"],
+        email=email,
+        role=effective_role(project, email),
+    )
 
 
 def blob_path(e: dict) -> str:
