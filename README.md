@@ -4,7 +4,7 @@
 
 Manage projects, discuss tasks, and hand work to a teammate from Codex, a local browser, or the command line. Git stores the board on a dedicated branch. Everyone who connects to the same repository and branch shares the same tasks, files, and inbox history.
 
-[Quick start](#quick-start) · [Handoffs](#deliver-work-and-resume-a-task) · [Discussion](#discussion-and-attachments) · [Reports](#project-reports)
+[Quick start](#quick-start) · [Task progress](#track-a-task-during-development) · [Handoffs](#deliver-work-and-resume-a-task) · [Discussion](#discussion-and-attachments) · [Reports](#project-reports)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/en/board-dark.png">
@@ -109,6 +109,25 @@ Since 1.4.0, assigning an unfinished task to someone else creates a handoff requ
 ![Release readiness task with the sender, due date, checklist and Accept handoff button](docs/screenshots/en/task-detail.png)
 
 </details>
+
+## Track a task during development
+
+Tell Codex **“Implement board task TID. Attach the test report and leave it for QA.”** Replace `TID` with the task ID. With the skill active, asking Codex to work on a specific task includes keeping that card up to date. It checks ownership, dependencies, comments and existing evidence, records meaningful progress, and reports the resulting stage and Git sync status. Asking for a summary, planning work, or coding without identifying a board task leaves the board alone. You can also request local-only work.
+
+`progress` checks the live assignment before writing. `start` claims an unassigned card and starts work in one commit. Only the assignee can post further progress. An ordinary milestone adds a note without replacing the task state. Track each subtask separately. A parent stays open while any child is unfinished.
+
+```sh
+team-board context TID
+team-board progress TID start --note "Reproduce the search timeout"
+team-board progress TID milestone --note "Reproduced on large catalogs and added a regression test"
+team-board progress TID blocked --note "Staging is down. Waiting for a new test window."
+team-board progress TID resume --note "Staging is back. Rerunning the tests."
+team-board progress TID review --summary "Search fix ready" --verification "Regression test passed" --file ./report.pdf --next-steps "QA to verify large catalogs"
+```
+
+- `context` returns `me` and suggested `workflow` columns. The CLI matches common English and Chinese stage names. Missing or ambiguous matches keep the current column and add a labeled record. Use an exact intermediate column such as `--stage "Peer check"` for a custom transition. A blocker record leaves dependencies intact.
+- `review` keeps the task open and preserves the assignee. It supports the same evidence options as `complete`. After required approval and checks, Codex uses `complete` for a finished task. Review is a skill instruction, not a server-enforced approval gate.
+- For long-running work, pass `--expected HEAD_ID` for each current `task.heads[].id`. Reread the card after state changes. Check `synced` after every write. If a write is pending, use `team-board sync` instead of repeating it.
 
 ## Deliver work and resume a task
 

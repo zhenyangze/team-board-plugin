@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.7.0 — 2026-12-14
+
+- The Codex skill now maintains the assigned card during explicit board work, from starting development through review or verified completion. It handles subtasks individually and reports Git sync status.
+- Added `progress` for starting work, recording milestones, reporting blockers, resuming work and requesting review with evidence. Routine notes preserve task versions. Review always leaves the task open.
+- Added the current identity and suggested project stages to `context`. Ambiguous stage names keep the card in place. Online assignment checks and expected task versions guard against stale edits.
+
 ## 1.6.0 — 2026-12-14
 
 - Added `complete`, `handoff`, and `context` for verified deliveries and cross-session task recovery.
