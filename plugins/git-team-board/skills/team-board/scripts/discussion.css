@@ -317,7 +317,8 @@
     flex-shrink: 0;
   }
   #editor.withDiscussion:not(.mobileActivity) #conversation,
-  .mobileActivity form > :not(.between) {
+  #editor.mobileActivity form > :not(.between),
+  #editor.mobileActivity form > #actions {
     display: none;
   }
   #editor.withDiscussion.mobileActivity[open] {
@@ -383,4 +384,115 @@
 .deliveryEvidence .linkItem {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.versionPanel,
+.batchBlock {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 11px 13px;
+  margin: 10px 0;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.versionPanel {
+  background: var(--tint);
+}
+.versionBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.versionBar > :first-child {
+  margin-right: auto;
+}
+.versionBar button,
+.batchRows .linkItem {
+  font-size: 12px;
+  padding: 4px 9px;
+  margin: 0;
+}
+.versionBar .zip {
+  border-color: var(--edge);
+  color: var(--accent);
+  font-weight: 600;
+}
+.versionNote {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin: 6px 0;
+}
+.versionPanel .versionBar:last-child {
+  margin-top: 6px;
+}
+.batchBlock summary {
+  cursor: pointer;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.batchRows {
+  max-height: 180px;
+  overflow: auto;
+}
+.batchRows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+.batchRows small {
+  flex-shrink: 0;
+}
+.deliveryEvidence:empty {
+  display: none;
+}
+#deliveryNames {
+  max-height: 64px;
+  overflow: auto;
+}
+.record .deliveryEvidence:has(> .batchBlock:only-child) {
+  padding: 0;
+  border: 0;
+  background: none;
+  margin: 0;
+}
+.record .batchBlock {
+  padding: 6px 10px;
+  margin: 6px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.record .batchBlock .versionBar {
+  display: contents;
+}
+.record .batchBlock .zip {
+  grid-column: 2;
+  grid-row: 1;
+}
+.record .batchBlock details {
+  grid-column: 1/-1;
+}
+.record .batchBlock b {
+  font-size: 13px;
+  color: var(--accent);
+}
+.record .batchBlock:not(:has(details[open])) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.record .batchBlock:not(:has(details[open])) .zip {
+  order: 2;
+  margin-left: auto;
+}
+.record .batchBlock summary {
+  margin: 0;
 }

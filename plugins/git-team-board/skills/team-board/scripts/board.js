@@ -204,7 +204,12 @@ async function api(kind, fields = {}) {
       return;
     }
     if (kind === "detail")
-      return details(fields.task, result.history, result.comments);
+      return details(
+        fields.task,
+        result.history,
+        result.comments,
+        result.batches,
+      );
     if (result.detail) {
       data = result.board;
       render();
@@ -751,21 +756,26 @@ const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), 
 const owner = (email = "") =>
   input(ui("负责人邮箱（留空可认领）"), "owner", email, "type=email") +
   btn("claim", ui("分给我"), "", "plain");
-function details(id, records, comments) {
+function details(id, records, comments, batches = []) {
   const card = task(id);
-  taskForm(id, records);
-  openWorkspace(card, records, comments);
+  taskForm(id, records, batches);
+  openWorkspace(card, records, comments, batches);
 }
-function taskForm(id, records) {
+function taskForm(id, records, batches) {
   const t = task(id),
     p = project(t.project);
   const description = records[0]?.note;
+  const original = !description
+    ? ""
+    : batches.length > 1
+      ? `<details class="taskDescription"><summary>${ui("初始描述")}</summary>${markdown(description)}</details>`
+      : `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>`;
   const conflict = t.conflict
     ? `<div class="warn">${ui("多人同时修改，请核对后确认阶段和负责人。")}${t.heads.map((e) => `<p>${esc(e.author)} → ${esc(stageLabel(p, e.stage))} · ${esc(e.owner || ui("待认领"))} · ${esc(describePlan(e))}</p>`).join("")}</div>`
     : "";
   const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${description ? `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>` : ""}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
+  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}<div id="versionBox">${versionPanel(t, records, batches)}</div>${original}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
   const info =
     "<small>" +
     ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
@@ -925,6 +935,15 @@ document.addEventListener("click", (e) => {
   if (!data.me && !["configure", "close", "show"].includes(op))
     return configure();
   switch (op) {
+    case "versions":
+      selectTab("files");
+      mobileTab(true);
+      break;
+    case "bundle":
+      return saveBundle(b);
+    case "baseline":
+    case "adopt":
+      return selectVersion(op, id);
     case "close":
       if (leaveDraft()) dialog.close();
       break;

@@ -90,11 +90,12 @@ function resetWorkspace() {
   space.hidden = true;
   space.replaceChildren();
 }
-function openWorkspace(card, history, comments) {
+function openWorkspace(card, history, comments, batches) {
   const p = project(card.project);
   workspace = {
     card,
     history,
+    batches,
     comments,
     tab: "comments",
     edit: null,
@@ -215,6 +216,8 @@ function refreshWorkspace(detail, kind) {
     current = task(w.card.id),
     p = project(w.card.project);
   Object.assign(w, detail);
+  w.batchIndex = new Map(w.batches.map((b) => [b.id, b]));
+  w.batchNotes = new Map(w.history.map((e) => [e.id, e.note]));
   w.canWrite = !!current && !current.archived && writable(p);
   w.posts = new Map(w.comments.map((c) => [c.id, c]));
   if (kind === "comment" || kind === "edit-comment") clearComposer();
@@ -237,6 +240,8 @@ function refreshWorkspace(detail, kind) {
     !current ||
     current.heads.map((h) => h.id).join() !==
       w.card.heads.map((h) => h.id).join();
+  if (stale && current && $("#versionBox"))
+    $("#versionBox").innerHTML = versionPanel(current, w.history, w.batches);
   if (!stale && kind !== "open")
     $("#taskLinks").innerHTML = related(current, p);
   $("#discussionError").textContent = stale
@@ -393,7 +398,7 @@ function drawActivity(mode) {
   const files = [
     ...new Set([
       ...card.resources,
-      ...handoffs.flatMap((e) => e.delivery?.attachments || []),
+      ...w.batches.flatMap((b) => b.files.map((f) => f.id)),
       ...w.comments.flatMap((c) => c.attachments),
     ]),
   ];
@@ -429,8 +434,9 @@ function drawActivity(mode) {
     const content = posts
       ? more + rows.slice(-w.limit).map(postMarkup).join("")
       : (w.tab === "files"
-          ? fileLinks(rows.slice(0, w.limit))
-          : rows.slice(-w.limit).reverse().map(recordMarkup).join("")) + more;
+          ? versionList(rows)
+          : rows.slice(-w.limit).reverse().map(recordMarkup).join("")) +
+        (w.tab === "files" ? "" : more);
     box.innerHTML =
       content ||
       `<div class="empty">${t(posts ? "还没有评论" : "暂无记录")}</div>`;

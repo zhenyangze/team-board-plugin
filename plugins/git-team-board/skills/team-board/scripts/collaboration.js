@@ -229,6 +229,7 @@ function letters() {
         const linked = e.task_title && p;
         return `<article class="entry ${e.read ? "" : "unread"}"><div class="between"><strong>${esc(e.author)} · ${esc(e.by)}</strong><small>${when(e)}</small></div>
       ${linked ? `<h3>${esc(p.name)} / ${esc(e.task_title)} · ${esc(label)} ${e.task_archived ? " · " + t("已归档") : ""}</h3>` : ""}
+      ${e.attachment_count ? `<small>${t("上传附件")} · ${e.attachment_count}</small>` : ""}
       <p>${esc(e.note)}</p><div class="row">
       ${linked && e.discussion ? btn("commentLink", t("查看评论"), e.id) : linked ? btn(e.task_archived ? "archivedTask" : "task", t("查看任务"), tid) : ""}
       ${e.truncated ? btn("mail", t("阅读全文"), e.id) : ""}

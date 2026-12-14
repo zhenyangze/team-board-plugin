@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 from playwright.sync_api import sync_playwright
 from test_board import SCRIPT
@@ -93,16 +94,30 @@ def inspect_ui(page, tid, batches, mode):
         row = rows.nth(i)
         assert NOTES[-1 - i] in row.inner_text()
         links = row.locator(".linkItem")
-        if mode == "web" or links.count():
-            assert {
-                link.get_attribute("data-id") for link in links.all()
-            } == batch.keys()
+        assert not links.first.is_visible()
+        assert {link.get_attribute("data-id") for link in links.all()} == batch.keys()
     print("File links in V6 handoff:", rows.first.locator(".linkItem").count())
     snapshot("history")
+    assert not page.locator("#taskLinks .linkItem[data-op=preview]").count()
+    with page.expect_download() as download:
+        page.locator(".versionPanel [data-op=bundle]").click()
+    with zipfile.ZipFile(download.value.path()) as z:
+        assert {name: z.read(name) for name in z.namelist()} == prototype(6, NOTES[-1])
     page.locator("#discussionTabs [data-key=files]").click()
     assert page.locator("#activity .linkItem").count() == sum(map(len, batches))
     snapshot("files")
+    with page.expect_download() as download:
+        page.locator("#activity [data-op=bundle][data-id=all]").click()
+    with zipfile.ZipFile(download.value.path()) as z:
+        assert len(z.namelist()) == 30
+        for number, note in enumerate(NOTES, 1):
+            for name, content in prototype(number, note).items():
+                assert z.read(f"V{number}/{name}") == content
+    print("ZIP verified: 5 files in V6 and 30 across all versions")
     for version, batch in enumerate(batches, 1):
+        page.locator("#activity .batchBlock").nth(len(batches) - version).locator(
+            "summary"
+        ).click()
         for rid, data in batch.items():
             if not data.startswith(b"<!doctype"):
                 continue
@@ -223,12 +238,15 @@ def check(tmp, browser, mode):
     assert latest == list(batches[-1])
     restored = tmp / "final"
     restored.mkdir()
+    zipped = tmp / "V6.zip"
+    run("研发", "bundle", tid, "--batch", final[0]["id"], "--output", zipped)
+    with zipfile.ZipFile(zipped) as archive:
+        assert set(archive.namelist()) == files.keys()
+        for name, expected in files.items():
+            assert archive.read(name) == expected
+            (restored / name).write_bytes(archive.read(name))
     for rid in latest:
-        # Only trust the five known fixture names, never a board-supplied path.
-        (name,) = [n for n in files if resources[rid]["name"] in (n, rid[:8] + "-" + n)]
-        run("研发", "download", rid, "--cached", "--output", restored / name)
-        assert (restored / name).read_bytes() == files[name]
-        if name.endswith(".html"):
+        if resources[rid]["name"].endswith(".html"):
             assert (
                 run("研发", "preview", rid, "--cached")["text"].encode()
                 == originals[rid]
@@ -242,21 +260,17 @@ def check(tmp, browser, mode):
         == "1px"
     )
     local.close()
-    print("V6 restored by resource ID with original filenames: CSS and JS loaded")
+    print("V6 restored from ZIP with original filenames: CSS and JS loaded")
     prompt = run("研发", "context", tid, "--cached", "--prompt")
     assert NOTES[-1] in prompt
-    if any(rid not in prompt for rid in latest):
-        assert "节选" in prompt
+    assert all(rid in prompt for rid in latest)
+    assert "节选" in prompt
     # Report selection risks separately from data loss and corrupted downloads.
     print(
         "V6 IDs in copied brief:",
         sum(rid in prompt for rid in latest),
         "/",
         len(latest),
-    )
-    print(
-        "V6 files exported under original names:",
-        sum((tmp / "export" / n).exists() for n in files),
     )
     messages = run("研发", "inbox", "--unread")
     print("Unread notifications:", len(messages))
@@ -265,6 +279,20 @@ def check(tmp, browser, mode):
         (Path(os.environ["SCREENSHOTS"]) / f"{mode}-brief.txt").write_text(prompt)
     with board(browser, env("研发")) as page:
         inspect_ui(page, tid, batches, mode)
+
+    def decide(user, op):
+        run(user, "pull")
+        with board(browser, env(user)) as page:
+            page.locator(f'.card[data-id="{tid}"]').click()
+            page.locator(f".versionPanel [data-op={op}]").click()
+            page.locator("#editor").wait_for(state="hidden")
+
+    if mode == "web":
+        decide("产品", "baseline")
+        decide("研发", "adopt")
+        approved = run("研发", "context", tid)
+        assert approved["task"]["baseline"] == approved["task"]["adopted"] == head
+        head = approved["task"]["heads"][0]["id"]
     run(
         "研发",
         "accept",
@@ -293,6 +321,85 @@ def check(tmp, browser, mode):
     assert result["task"]["stage"] == "开发" and result["task"]["owner"] == DEV
     assert result["task"]["handoff"]["accepted_at"]
     assert set(result["verified_files"]) == originals.keys()
+    if mode == "web":
+        new = []
+        for name, content in prototype(7, "增加发票入口").items():
+            path = source / name
+            path.write_bytes(content)
+            new.extend(["--file", path])
+        updated = run(
+            "产品",
+            "change",
+            tid,
+            "--expected",
+            started["id"],
+            "--note",
+            "V7 增加发票入口",
+            *new,
+        )
+        v7 = updated["id"]
+        result = run("研发", "context", tid)
+        assert (
+            result["task"]["baseline"]
+            == result["task"]["adopted"]
+            == approved["task"]["baseline"]
+        )
+        assert run("研发", "inbox", "--unread")[0]["id"] == v7
+        brief = run("研发", "context", tid, "--prompt")
+        assert all(rid in brief for rid in latest + updated["attachments"])
+        with board(browser, env("研发")) as page:
+            page.locator(f'.card[data-id="{tid}"]').click()
+            assert "新上传待核对 V7" in page.locator(".versionPanel").inner_text()
+            page.locator(".versionPanel [data-op=versions]").click()
+            if os.getenv("SCREENSHOTS"):
+                page.screenshot(path=str(Path(os.environ["SCREENSHOTS"]) / "v7.png"))
+        run("产品", "baseline", tid, v7, "--expected", v7)
+        ctx = run("研发", "context", tid)
+        assert ctx["task"]["baseline"] == v7 and ctx["task"]["adopted"] != v7
+        decide("研发", "adopt")
+        assert run("产品", "context", tid)["task"]["adopted"] == v7
+        print("V7 arrived without replacing V6, approved then adopted explicitly.")
+        with board(browser, env("产品")) as page:
+            folder = tmp / "nested"
+            (folder / "css").mkdir(parents=True)
+            (folder / "css" / "theme.css").write_text("body {color: teal}")
+            (folder / "index.html").write_text(
+                '<link rel="stylesheet" href="css/theme.css">'
+            )
+            page.locator("[data-op=create]").click()
+            page.locator("input[name=title]").fill("文件夹上传")
+            page.locator("#deliveryFolder").set_input_files(folder)
+            page.locator("#deliveryNames").filter(has_text="css/theme.css").wait_for()
+            page.locator("#actions .primary").click()
+            page.locator("#editor").wait_for(state="hidden")
+            page.locator(".card").filter(has_text="文件夹上传").click()
+            with page.expect_download() as download:
+                page.locator(".versionPanel [data-op=bundle]").click()
+            with zipfile.ZipFile(download.value.path()) as archive:
+                assert set(archive.namelist()) == {"css/theme.css", "index.html"}
+                assert (
+                    archive.read("css/theme.css")
+                    == (folder / "css/theme.css").read_bytes()
+                )
+            page.locator("#editor [data-op=close]").click()
+            page.locator("#language").select_option("en")
+            page.locator("#editor").wait_for(state="hidden")
+            page.locator(f'.card[data-id="{tid}"]').click()
+            page.emulate_media(color_scheme="dark")
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.locator(".versionPanel").filter(has_text="Approved").wait_for()
+            page.locator(".versionPanel [data-op=versions]").click()
+            page.locator("#activity [data-id=all]").filter(
+                has_text="Download all"
+            ).wait_for()
+            assert page.locator("#activity").evaluate(
+                "e => e.scrollWidth <= e.clientWidth"
+            )
+            if os.getenv("SCREENSHOTS"):
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "mobile-dark.png")
+                )
+        print("Folder paths, English and narrow dark mode passed")
     print(
         "Stale start blocked, V6 accepted, engineering started and visible to product."
     )

@@ -8,6 +8,8 @@ const evidenceLabels = {
 };
 function attachmentInput(label) {
   return `<label>${ui(label)}<input id="deliveryFiles" type="file" multiple></label>
+    <button type="button" id="chooseFolder" class="plain">${ui("附加文件夹")}</button><input hidden type="file" id="deliveryFolder" webkitdirectory multiple>
+    <small>${ui("保留相对路径，请先排除私密文件。")}</small>
     <div id="deliveryNames"></div>
     <small>${ui("网页每次合计最多 20 MiB，更多文件可用命令行分项指定。")}</small>`;
 }
@@ -31,12 +33,18 @@ function deliveryForm() {
     <label>${ui("代码提交编号")}<input id="deliveryCommits" placeholder="abc1234, def5678" autocomplete="off"></label>
   </details>`;
 }
+function selectedFiles() {
+  return [...$("#deliveryFiles").files, ...$("#deliveryFolder").files];
+}
 function initDelivery() {
   const panel = $("#deliveryPanel");
   if (!panel) return;
+  $("#chooseFolder").onclick = () => $("#deliveryFolder").click();
   panel.oninput = () => {
-    const files = Array.from($("#deliveryFiles").files);
-    $("#deliveryNames").textContent = files.map((f) => f.name).join(" · ");
+    const files = selectedFiles();
+    $("#deliveryNames").textContent = files
+      .map((f) => f.webkitRelativePath || f.name)
+      .join(" · ");
     const count = $("#deliveryCount");
     if (count)
       count.textContent = files.length
@@ -54,7 +62,7 @@ function draftDelivery() {
     .split(/[,，\s]+/)
     .filter(Boolean);
   if (commits.length) delivery.commits = commits;
-  const files = Array.from($("#deliveryFiles").files);
+  const files = selectedFiles();
   return files.length || Object.keys(delivery).length
     ? { delivery, files }
     : null;
@@ -80,6 +88,10 @@ async function submitDelivery(kind, fields, draft) {
               resolve({
                 name: file.name,
                 content: reader.result.split(",")[1],
+                relative: file.webkitRelativePath
+                  ?.split("/")
+                  .slice(1)
+                  .join("/"),
               });
             reader.onerror = () => reject(Error(ui("文件读取失败")));
             reader.readAsDataURL(file);
@@ -103,7 +115,8 @@ async function submitDelivery(kind, fields, draft) {
 }
 function deliveryMarkup(record) {
   const d = record.delivery;
-  if (!d) return "";
+  const links = fileBatch(workspace.batchIndex.get(record.id));
+  if (!d) return links;
   const fields = Object.entries(evidenceLabels)
     .filter(([key]) => d[key])
     .map(([key, label]) => `<strong>${ui(label)}</strong>${markdown(d[key])}`)
@@ -113,9 +126,6 @@ function deliveryMarkup(record) {
     <div>${[d.repository, d.branch].filter(Boolean).map(esc).join(" / ")}</div>
     ${d.commits.map((hash) => `<code>${esc(hash)}</code>`).join(" ")}
     ${d.changed_files?.length ? `<details><summary>${ui("变更文件")} · ${d.changed_files.length}${d.files_truncated ? "+" : ""}</summary><pre>${esc(d.changed_files.join("\n"))}</pre></details>` : ""}`
-    : "";
-  const links = d.attachments?.length
-    ? `<strong>${ui("交付附件")}</strong>${fileLinks(d.attachments)}`
     : "";
   return fields || code || links
     ? `<div class="deliveryEvidence">${fields}${code}${links}</div>`

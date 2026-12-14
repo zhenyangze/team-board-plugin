@@ -169,7 +169,14 @@ function badges(card) {
     ${taskFlags(card)}</div>`;
 }
 function taskFlags(card) {
-  return `${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
+  const versionHint =
+    card.baseline && card.latest_batch && card.baseline !== card.latest_batch
+      ? t("新上传待核对")
+      : card.baseline && card.adopted !== card.baseline && card.owner
+        ? t("定稿待确认")
+        : "";
+  return `${versionHint ? '<b class="warn">' + versionHint + "</b>" : ""}
+    ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
     ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
     ${card.children.length ? t("子任务") + " " + card.children_done + "/" + card.children.length : ""}
@@ -189,7 +196,7 @@ function related(card, p) {
     links(card.children.slice(0, 5), "子任务") +
     links(card.depends_on, "前置任务") +
     links(card.dependents, "后续任务") +
-    card.resources
+    (card.resources.length > 3 ? [] : card.resources)
       .map((id) => {
         const r = resource(id);
         return r
@@ -311,7 +318,7 @@ function describePlan(e) {
     e.due,
     e.parent ? t("父任务") + " " + taskName(null, e.parent) : "",
     ...e.depends_on.map((id) => t("前置任务") + " " + taskName(null, id)),
-    ...e.resources.map((id) => pathLabel(resource(id)) || id),
+    e.resources.length ? t("资料") + " " + e.resources.length : "",
   ]
     .filter(Boolean)
     .join(" · ");
