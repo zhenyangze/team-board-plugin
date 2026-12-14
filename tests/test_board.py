@@ -42,6 +42,166 @@ class BoardTest(unittest.TestCase):
         )["id"]
         self.call("b", "pull")
 
+    def test_delivery_and_recovery(self):
+        t = self.task
+        self.git(
+            "-C",
+            "code",
+            "-c",
+            "user.name=Dev",
+            "-c",
+            "user.email=dev@team.test",
+            "commit",
+            "-m",
+            "Implement",
+        )
+        oid = self.git("-C", "code", "rev-parse", "HEAD")
+        context = self.root / "context.md"
+        context.write_text("验收标准和执行过程")
+        report = self.root / "report.txt"
+        report.write_text("all passed")
+        second = self.root / "test.bin"
+        second.write_bytes(bytes(range(256)))
+        rid = self.call("a", "upload", self.project, context)["id"]
+        self.call("a", "change", t, "--resource", rid, "--note", "原始链接")
+        self.call("b", "pull")
+        old = self.call("b", "context", t)
+        head = old["revision"]
+        result = self.call(
+            "b",
+            "complete",
+            t,
+            "--expected",
+            old["task"]["heads"][0]["id"],
+            "--summary",
+            "完成搜索",
+            "--verification",
+            "2 passed",
+            "--decisions",
+            "选择索引",
+            "--context",
+            context,
+            "--file",
+            report,
+            "--file",
+            second,
+            "--code-repo",
+            self.root / "code",
+        )
+        self.assertTrue(result["synced"])
+        self.assertEqual(
+            self.git("--git-dir", self.remote, "rev-parse", result["revision"] + "^"),
+            head,
+        )
+        target = self.root / "delivered"
+        view = self.call("a", "context", t, "--with-files", "--output", target)
+        self.assertEqual(view["task"]["stage"], "上线")
+        self.assertTrue(view["task"]["completed"])
+        delivery = view["history"][-1]["delivery"]
+        self.assertEqual(delivery["commits"], [oid])
+        self.assertEqual(delivery["changed_files"], ["pending.txt"])
+        self.assertEqual(delivery["repository"], "code")
+        self.assertEqual(delivery["verification"], "2 passed")
+        self.assertEqual(delivery["context"], context.read_text())
+        self.assertEqual(len(delivery["attachments"]), 2)
+        self.assertEqual(result["attachments"], delivery["attachments"])
+        self.assertEqual(view["last_delivery_id"], result["id"])
+        self.assertIn(rid, view["task"]["resources"])
+        self.assertEqual(
+            {r["name"]: Path(r["path"]).read_bytes() for r in view["resources"]},
+            {f.name: f.read_bytes() for f in [context, report, second]},
+        )
+        self.assertEqual(self.call("a", "inbox")[0]["id"], result["id"])
+        self.call("a", "context", t, "--with-files", "--output", target, fail=True)
+        self.call("b", "complete", t, "--summary", "重复", fail=True)
+        self.assertEqual(self.call("b", "context", t)["revision"], view["revision"])
+        self.call("a", "archive", t, "--note", "已上线")
+        self.assertEqual(len(self.call("b", "context", t)["resources"]), 3)
+
+    def test_handoff_stale_cli(self):
+        # Project owner still has write access after reassignment.
+        self.call("b", "handoff", self.task, "--to", "c@team.test")
+        self.call("a", "complete", self.task, "--summary", "stale", fail=True)
+        current = self.call("a", "context", self.task)
+        self.assertEqual(current["task"]["owner"], "c@team.test")
+        self.assertFalse(current["task"]["completed"])
+
+    def test_atomic_delivery_failure(self):
+        t = self.task
+        f = self.root / "report.md"
+        f.write_text("proof")
+        secret = self.root / ".env"
+        secret.write_text("config")
+        before = self.call("b", "context", t)["revision"]
+        for extra in [
+            ("--file", secret),
+            ("--file", self.root / "missing"),
+            ("--commit", "bad-id"),
+            ("--expected", "old"),
+            ("--context", secret),
+            ("--verification", "password=example"),
+        ]:
+            self.call(
+                "b", "complete", t, "--summary", "done", "--file", f, *extra, fail=True
+            )
+        self.assertEqual(self.call("b", "context", t)["revision"], before)
+        self.assertEqual(self.call("a", "library", self.project), [])
+        self.call("a", "create", self.project, "未完成", "--parent", t)
+        self.call("b", "complete", t, "--summary", "done", "--file", f, fail=True)
+        self.assertEqual(self.call("a", "library", self.project), [])
+        self.assertFalse(self.call("a", "context", t)["task"]["completed"])
+        self.call("a", "role", self.project, "b@team.test", "viewer")
+        self.call("b", "complete", t, "--summary", "blocked", fail=True)
+        self.call("b", "handoff", t, "--to", "a@team.test", fail=True)
+
+    def test_handoff_context_and_offline_sync(self):
+        t = self.task
+        self.configure("c", "c@team.test")
+        file = self.root / "check.md"
+        file.write_text("# Work")
+        self.call("a", "comment", t, "--note", "参考", "--file", file)
+        sent = self.call(
+            "b",
+            "handoff",
+            t,
+            "--to",
+            "c@team.test",
+            "--summary",
+            "待复测",
+            "--file",
+            file,
+            "--remaining",
+            "移动端",
+            "--next-steps",
+            "复测",
+            "--commit",
+            "abc1234",
+        )
+        self.assertTrue(sent["synced"])
+        view = self.call("c", "context", t)
+        self.assertEqual(len(view["resources"]), 2)
+        self.assertEqual(view["task"]["stage"], "计划")
+        self.assertEqual(view["task"]["handoff"]["id"], sent["id"])
+        self.assertEqual(self.call("c", "inbox")[0]["id"], sent["id"])
+        self.assertEqual(view["history"][-1]["delivery"]["commits"], ["abc1234"])
+        self.call("c", "accept", t, "--assignment", sent["id"])
+        offline = self.remote.rename(self.root / "offline.git")
+        try:
+            result = self.call(
+                "c", "complete", t, "--summary", "离线交付", "--file", file
+            )
+            self.assertFalse(result["synced"])
+        finally:
+            offline.rename(self.remote)
+        self.call("a", "note", t, "--note", "补充说明")
+        self.assertTrue(self.call("c", "sync")["synced"])
+        view = self.call("a", "context", t, "--with-files")
+        self.assertTrue(view["task"]["completed"])
+        self.assertEqual(len(view["resources"]), 3)
+        self.assertEqual(
+            len([e for e in view["history"] if e["id"] == result["id"]]), 1
+        )
+
     def test_post_and_reply(self):
         task = self.task
         self.configure("c", "c@team.test")

@@ -48,6 +48,9 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "context":"读取任务交付上下文",
+    "complete":"完成任务并提交成果",
+    "handoff":"转交任务",
     "tree": "查看子任务树",
     "comments": "查看讨论",
     "comment": "发表评论",

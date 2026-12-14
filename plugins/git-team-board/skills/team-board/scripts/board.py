@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import collaboration
 import discussion
+import delivery
 import fcntl
 import json
 import settings
@@ -194,6 +195,8 @@ def inbox_state(records: list) -> list:
             require(identity() in event["to"], "消息收件人不匹配")
             if event.get("discussion"):
                 event = dict(event, note="", attachments=[])
+            if event.get("delivery"):
+                event = {k: v for k, v in event.items() if k != "delivery"}
             result.append(event)
     return [
         dict(e, read=e["id"] in seen, archived=e["id"] in archived)
@@ -316,7 +319,7 @@ def advance(head: str, new: str) -> None:
     git("update-ref", "--no-deref", LOCAL, new, head)
 
 
-def edit(head: str, kind: str, fields: dict) -> str:
+def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str:
     view = overview(head, identity(), kind == "restore")
     previous = []
     task = None
@@ -324,7 +327,13 @@ def edit(head: str, kind: str, fields: dict) -> str:
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
-    upload = None
+    uploads = []
+    if kind in delivery.WRITES:
+        kind = "change"
+        if operation == "handoff" and "note" not in fields:
+            fields = dict(
+                fields, note=languages.translate("转交任务", languages.current())
+            )
     if kind in discussion.WRITES:
         kind = "note"
         if operation in ("withdraw", "react"):
@@ -409,6 +418,20 @@ def edit(head: str, kind: str, fields: dict) -> str:
             require(task, "找不到任务")
             project = library.project_for(view, task["project"])
             library.authorize(project, kind)
+            if operation in delivery.WRITES:
+                require(not task["conflict"], "请先解决冲突")
+                require(not task["completed"], "任务已完成，请先重新打开")
+                if operation == "complete":
+                    fields = dict(
+                        fields, stage=project["stages"][-1], owner=task["owner"]
+                    )
+                else:
+                    owner = settings.address(fields["owner"])
+                    require(owner != task["owner"] and owner != me, "请选择其他接手人")
+                    fields = dict(fields, stage=task["stage"], owner=owner)
+                fields["resources"] = sorted(
+                    set(task["resources"]).union(fields.get("resources", []))
+                )
             if operation == "claim":
                 require(
                     not task["owner"]
@@ -487,6 +510,7 @@ def edit(head: str, kind: str, fields: dict) -> str:
                     )
                     check(upload)
                     event["attachments"].append(upload["id"])
+                    uploads.append(upload)
             if kind in ("archive", "restore"):
                 require(not task["conflict"], "请先解决冲突")
                 if kind == "archive" and task["archive_impact"]:
@@ -537,6 +561,37 @@ def edit(head: str, kind: str, fields: dict) -> str:
             event.update(
                 planning.fields(fields if kind in ("create", "change") else {}, task)
             )
+            if kind == "change":
+                finishing = (
+                    event["stage"] == project["stages"][-1]
+                    and event["stage"] != task["stage"]
+                )
+                passing = (
+                    event["owner"]
+                    and event["owner"] != task["owner"]
+                    and event["owner"] != me
+                )
+                if (
+                    operation in delivery.WRITES
+                    or fields.get("delivery")
+                    or finishing
+                    or passing
+                ):
+                    intent = (
+                        operation
+                        if operation in delivery.WRITES
+                        else "complete"
+                        if finishing
+                        else "handoff"
+                        if passing
+                        else "update"
+                    )
+                    uploads = delivery.attach(
+                        event, fields, view, project["id"], intent, git, check
+                    )
+                    event["resources"] = sorted(
+                        set(event["resources"]).union(event["delivery"]["attachments"])
+                    )
             if event["parent"]:
                 parent = next(
                     (t for t in view["tasks"] if t["id"] == event["parent"]), None
@@ -550,7 +605,7 @@ def edit(head: str, kind: str, fields: dict) -> str:
     changes = {
         path: blob for path in [storage.event_path(event), *storage.projection(event)]
     }
-    if upload:
+    for upload in uploads:
         oid = storage.object_id(git, upload)
         for path in [storage.event_path(upload), *storage.projection(upload)]:
             changes[path] = oid
@@ -560,10 +615,22 @@ def edit(head: str, kind: str, fields: dict) -> str:
     if kind in ("create", "change", "note", "archive", "restore"):
         card = make_card(previous + [event], project)
         if kind in ("create", "change", "restore"):
-            planning.validate_change(card, task, project, view)
+            validation_view = (
+                dict(view, library=view["library"] + uploads) if uploads else view
+            )
+            planning.validate_change(card, task, project, validation_view)
         write_card(changes, card, task)
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
     advance(head, new)
+    if receipt is not None and operation in delivery.WRITES:
+        receipt.update(
+            task=event["task"],
+            operation=operation,
+            stage=event["stage"],
+            owner=event["owner"],
+            attachments=event["delivery"]["attachments"],
+            commits=event["delivery"]["commits"],
+        )
     return key
 
 
@@ -715,8 +782,20 @@ def action(kind: str, fields: dict) -> dict:
 
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
+    # A CLI handoff should not silently supersede a teammate's new assignment.
+    if head and kind in delivery.WRITES and "expected" not in fields:
+        cached = next(
+            (
+                card
+                for card in overview(head, identity(), False)["tasks"]
+                if card["id"] == fields["task"]
+            ),
+            None,
+        )
+        if cached:
+            fields = dict(fields, expected=[h["id"] for h in cached["heads"]])
     if (
-        kind in ("claim", "accept", "archive", *discussion.WRITES)
+        kind in ("claim", "accept", "archive", *delivery.WRITES, *discussion.WRITES)
         or ("expected" in fields and kind in ("change", "restore"))
         or (kind == "create" and fields.get("owner"))
     ):
@@ -781,6 +860,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            *delivery.WRITES,
             *discussion.WRITES,
             "accept",
             "claim",
@@ -797,9 +877,10 @@ def dispatch(kind: str, fields: dict) -> dict:
         ),
         "未知操作",
     )
-    key = edit(head, kind, fields)
+    receipt = {}
+    key = edit(head, kind, fields, receipt)
     # Delivery may fail after commit. Never ask the caller to replay the edit.
-    result = dict(id=key, **synchronize(saved=True))
+    result = dict(id=key, **receipt, **synchronize(saved=True))
     if kind in discussion.WRITES and "connection" in fields:
         result["detail"] = discussion.detail(history_for(ref(LOCAL), fields["task"]))
     return result
@@ -1020,6 +1101,7 @@ def main() -> None:
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
             cmd.add_argument("--note", required=name != "create")
+    delivery.arguments(commands)
     languages.describe(parser, commands, LANG)
     args = parser.parse_args()
     if args.command == "read" and args.project and args.message != "all":
@@ -1043,6 +1125,7 @@ def main() -> None:
         serve(snapshot, action, open_browser=args.command == "ui")
         return
     read_commands = (
+        "context",
         "comments",
         "tree",
         "show",
@@ -1080,7 +1163,27 @@ def main() -> None:
         args.name = args.path.name
         with args.path.open("rb") as f:
             args.content = f.read(library.LIMIT + 1)
-    if args.command == "comments":
+    if args.command == "context":
+        require(not args.output or args.with_files, "指定下载目录时请使用 --with-files")
+        head = ref(LOCAL)
+        history = history_for(head, args.task)
+        view = overview(head, identity(), False)
+        if any(t["id"] == args.task for t in view["archived_links"]):
+            view = overview(head, identity(), True)
+        result = delivery.context(view, args.task, discussion.detail(history))
+        result.update(revision=head, pending=head != ref(TRACK))
+        if args.with_files:
+            result["directory"] = str(
+                delivery.export(
+                    head,
+                    view["library"],
+                    result["resources"],
+                    args.output,
+                    args.task,
+                    git,
+                )
+            )
+    elif args.command == "comments":
         result = discussion.project(history_for(ref(LOCAL), args.task))
         result = list(result.values())
     elif args.command == "tree":
@@ -1157,7 +1260,10 @@ def main() -> None:
             )
     else:
         result = action(
-            args.command, {k: v for k, v in vars(args).items() if v is not None}
+            args.command,
+            delivery.cli_fields(args)
+            if args.command in delivery.WRITES
+            else {k: v for k, v in vars(args).items() if v is not None},
         )
         result["revision"] = ref(LOCAL)
         result["message"] = languages.translate(result["message"], LANG)
