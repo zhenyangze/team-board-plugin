@@ -7,6 +7,7 @@ import collaboration
 import discussion
 import delivery
 import workflow
+import updater
 import fcntl
 import json
 import settings
@@ -974,6 +975,17 @@ def main() -> None:
     )
 
     commands = parser.add_subparsers(dest="command", required=True)
+    updates = commands.add_parser("update")
+    options = updates.add_mutually_exclusive_group()
+    for name, help_text in (
+        ("status", "查看本机插件版本与更新状态"),
+        ("check", "仅检查 GitHub 最新代码"),
+        ("enable", "开启自动更新"),
+        ("disable", "关闭自动更新"),
+    ):
+        options.add_argument(
+            "--" + name, dest="mode", action="store_const", const=name, help=help_text
+        )
     commands.add_parser("language").add_argument("language", choices=languages.CHOICES)
     for name in ("pull", "push", "sync", "serve"):
         commands.add_parser(name)
@@ -1129,6 +1141,14 @@ def main() -> None:
     delivery.arguments(commands)
     languages.describe(parser, commands, LANG)
     args = parser.parse_args()
+    if args.command == "update":
+        result = updater.run(args.mode or "apply")
+        if result.get("error"):
+            result["error"] = languages.translate(result["error"], LANG)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
+    if not getattr(args, "cached", False):
+        updater.schedule()
     if args.command == "read" and args.project and args.message != "all":
         raise ValueError("项目筛选仅适用于 read all")
     if args.command == "language":

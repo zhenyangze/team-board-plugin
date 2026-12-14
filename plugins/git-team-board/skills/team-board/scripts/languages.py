@@ -48,6 +48,7 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "update": "从 GitHub 更新本机插件",
     "progress": "记录任务进度或提交验收",
     "context":"读取任务交付上下文",
     "complete":"完成任务并提交成果",
