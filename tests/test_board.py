@@ -42,6 +42,114 @@ class BoardTest(unittest.TestCase):
         )["id"]
         self.call("b", "pull")
 
+    def test_create_task_files_and_repair(self):
+        image = SCRIPT.parents[5] / "docs/screenshots/zh-CN/board-light.png"
+        brief = self.root / "需求说明.txt"
+        brief.write_text("check sidebar height")
+        folder = self.call("a", "mkdir", self.project, "设计")["id"]
+        prior = self.call("a", "context", self.task)["revision"]
+        saved = self.call(
+            "a",
+            "create",
+            self.project,
+            "Fix menu",
+            "--parent",
+            self.task,
+            "--owner",
+            "b@team.test",
+            "--resource",
+            folder,
+            "--file",
+            image,
+            "--file",
+            brief,
+        )
+        self.assertTrue(saved["synced"])
+        self.assertEqual(saved["id"], saved["task"])
+        self.assertEqual(
+            self.git("--git-dir", self.remote, "rev-parse", saved["revision"] + "^"),
+            prior,
+        )
+        self.assertEqual([r["name"] for r in saved["files"]], [image.name, brief.name])
+        tid = saved["id"]
+        view = self.call(
+            "b", "context", tid, "--with-files", "--output", self.root / "received"
+        )
+        self.assertEqual(view["last_delivery_id"], "")
+        self.assertEqual(view["task"]["stage"], "计划")
+        self.assertEqual(view["task"]["parent"], self.task)
+        self.assertEqual(view["history"][0]["attachments"], saved["attachments"])
+        self.assertEqual(
+            set(view["task"]["resources"]), {folder, *saved["attachments"]}
+        )
+        self.assertNotIn(str(self.root), json.dumps(view["history"]))
+        self.assertEqual(
+            {
+                r["name"]: Path(r["path"]).read_bytes()
+                for r in view["resources"]
+                if "path" in r
+            },
+            {image.name: image.read_bytes(), brief.name: brief.read_bytes()},
+        )
+        self.assertEqual(len(self.call("b", "library", self.project, "--task", tid)), 3)
+        brief.write_text("additional notes")
+        repair = self.call(
+            "a", "change", tid, "--expected", tid, "--file", brief, "--note", "补充附件"
+        )
+        self.assertTrue(repair["synced"])
+        self.assertNotEqual(repair["files"][0]["name"], brief.name)
+        self.call(
+            "a",
+            "change",
+            tid,
+            "--expected",
+            tid,
+            "--file",
+            brief,
+            "--note",
+            "stale",
+            fail=True,
+        )
+        after = self.call("b", "context", tid)
+        self.assertEqual(after["last_delivery_id"], "")
+        self.assertEqual(len(after["resources"]), 4)
+        for field in (
+            "stage",
+            "owner",
+            "parent",
+            "title",
+            "priority",
+            "due",
+            "depends_on",
+        ):
+            self.assertEqual(view["task"][field], after["task"][field])
+
+    def test_create_task_files_fail_together_or_sync_once(self):
+        valid = self.root / "brief.md"
+        valid.write_text("qa")
+        secret = self.root / ".env"
+        secret.write_text("do not share")
+        before = self.call("a", "context", self.task)["revision"]
+        for args in [
+            ("--file", secret),
+            ("--file", self.root / "missing.txt"),
+            ("--resource", "0" * 16),
+        ]:
+            self.call(
+                "a", "create", self.project, "bad", "--file", valid, *args, fail=True
+            )
+        self.assertEqual(self.call("b", "context", self.task)["revision"], before)
+        self.assertEqual(self.call("a", "library", self.project), [])
+        offline = self.root / "offline"
+        self.remote.rename(offline)
+        saved = self.call("a", "create", self.project, "offline", "--file", valid)
+        self.assertFalse(saved["synced"])
+        offline.rename(self.remote)
+        self.assertTrue(self.call("a", "sync")["synced"])
+        current = self.call("b", "context", saved["id"])
+        self.assertEqual([r["id"] for r in current["resources"]], saved["attachments"])
+        self.assertEqual(len(current["history"]), 1)
+
     def test_progress_review_and_completion(self):
         project = self.call(
             "a",

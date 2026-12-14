@@ -148,7 +148,7 @@ def cli_fields(args) -> dict:
         data["context"] = local_bytes(args.context, 120000).decode("utf-8-sig")
     data["delivery"] = {k: data.pop(k) for k in DETAILS if k in data}
     data["delivery"].update(code_info(args.code_repo, args.commits or []))
-    data["delivery"]["files"] = args.files or []
+    data["delivery"]["files"] = data.pop("files", [])
     return data
 
 
@@ -160,7 +160,6 @@ def attach(event, fields, view, project, operation, git, check) -> list:
     info = {
         "type": operation,
         "commits": commit_ids(raw.get("commits", [])),
-        "attachments": [],
     }
     check_content(event["note"].encode())
     for key in DETAILS:
@@ -174,19 +173,37 @@ def attach(event, fields, view, project, operation, git, check) -> list:
         # This metadata is supplied exclusively by the CLI after local inspection.
         for key in ("repository", "branch", "changed_files", "files_truncated"):
             info[key] = raw[key]
+    uploads = upload_files(event, raw.get("files", []), view, project, git, check)
+    info["attachments"] = [u["id"] for u in uploads]
+    event["delivery"] = info
+    return uploads
+
+
+def upload_files(event, sources, view, project, git, check) -> list:
+    """Stage task inputs and deliverables without persisting client paths."""
+    if not isinstance(sources, list):
+        raise ValueError("无效的附件")
+    if not sources:
+        return []
     names = {
         r["name"]
         for r in view["library"]
         if r["project"] == project and not r["folder"]
     }
     uploads = []
-    for source in raw.get("files", []):
+    for source in sources:
         if isinstance(source, Path):
             name = source.name
             content = local_bytes(source, library.LIMIT)
-        else:
+        elif (
+            isinstance(source, dict)
+            and isinstance(source.get("name"), str)
+            and isinstance(source.get("content"), str)
+        ):
             name = source["name"].strip()
             content = base64.b64decode(source["content"], validate=True)
+        else:
+            raise ValueError("无效的附件")
         check_name(name)
         if len(content) > library.LIMIT:
             raise ValueError("单文件上限为 20 MiB")
@@ -201,8 +218,6 @@ def attach(event, fields, view, project, operation, git, check) -> list:
         )
         check(upload)
         uploads.append(upload)
-        info["attachments"].append(upload["id"])
-    event["delivery"] = info
     return uploads
 
 

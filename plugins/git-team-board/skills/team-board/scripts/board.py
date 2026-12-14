@@ -612,9 +612,19 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     uploads = delivery.attach(
                         event, fields, view, project["id"], intent, git, check
                     )
-                    event["resources"] = sorted(
-                        set(event["resources"]).union(event["delivery"]["attachments"])
-                    )
+            if operation in ("create", "change") and fields.get("files"):
+                require("delivery" not in fields, "无效的附件")
+                delivery.check_content(event["note"].encode())
+                uploads = delivery.upload_files(
+                    event, fields["files"], view, project["id"], git, check
+                )
+                event["attachments"] = [item["id"] for item in uploads]
+                if "delivery" in event:
+                    event["delivery"]["attachments"] = event["attachments"]
+            if uploads:
+                event["resources"] = sorted(
+                    set(event["resources"]).union(u["id"] for u in uploads)
+                )
             if event["parent"]:
                 parent = next(
                     (t for t in view["tasks"] if t["id"] == event["parent"]), None
@@ -645,6 +655,12 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
         write_card(changes, card, task)
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
     advance(head, new)
+    if receipt is not None and operation in ("create", "change") and uploads:
+        receipt.update(
+            task=event.get("task", key),
+            attachments=[item["id"] for item in uploads],
+            files=[{k: item[k] for k in ("id", "name", "size")} for item in uploads],
+        )
     if receipt is not None and operation in delivery.WRITES:
         if operation == "progress":
             receipt.update(progress=action, stage_changed=task["stage"] != stage)
@@ -809,7 +825,11 @@ def action(kind: str, fields: dict) -> dict:
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
     # A CLI handoff should not silently supersede a teammate's new assignment.
-    if head and kind in delivery.WRITES and "expected" not in fields:
+    if (
+        head
+        and "expected" not in fields
+        and (kind in delivery.WRITES or (kind == "change" and fields.get("files")))
+    ):
         cached = next(
             (
                 card
@@ -824,6 +844,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind in ("claim", "accept", "archive", *delivery.WRITES, *discussion.WRITES)
         or ("expected" in fields and kind in ("change", "restore"))
         or (kind == "create" and fields.get("owner"))
+        or (kind in ("create", "change") and fields.get("files"))
     ):
         # Recheck the live assignment under the same lock as the write.
         try:
@@ -1107,6 +1128,13 @@ def main() -> None:
             cmd.add_argument("task")
         if name in ("create", "change"):
             cmd.add_argument("--owner")
+            cmd.add_argument(
+                "--file",
+                dest="files",
+                type=Path,
+                action="append",
+                help="任务附件，可重复",
+            )
             cmd.add_argument("--priority", type=str.upper, choices=planning.PRIORITIES)
             for key, flag in (
                 ("resources", "resource"),
@@ -1135,6 +1163,9 @@ def main() -> None:
                     )
         if name == "change":
             cmd.add_argument("--stage")
+            cmd.add_argument(
+                "--expected", action="append", help="核对任务状态版本，可重复"
+            )
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
             cmd.add_argument("--note", required=name != "create")

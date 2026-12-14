@@ -468,5 +468,9 @@
   "插件更新失败，请检查网络和 Codex 安装": "Plugin update failed. Check the network and Codex installation.",
   "请通过 install.sh 安装后再管理更新": "Run install.sh before managing updates.",
   "无效的更新操作": "Invalid update action.",
-  "插件正在更新，请稍后重试": "Plugin update in progress. Try again later."
+  "插件正在更新，请稍后重试": "Plugin update in progress. Try again later.",
+  "任务附件": "Task attachments",
+  "任务附件，可重复": "Task attachment, repeat for each file",
+  "与任务一起提交到项目资料库，仓库成员可查看。": "Saved to the project library with this task. Repository readers can see these files.",
+  "无效的附件": "Invalid attachment."
 }
