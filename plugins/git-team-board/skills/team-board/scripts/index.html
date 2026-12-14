@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Git 团队看板</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/board.css" />
+    <script src="/board.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand"><img src="/logo.svg" alt="" />团队看板</div>
+      <nav id="nav"></nav>
+      <footer id="account"></footer>
+    </aside>
+    <main>
+      <header>
+        <div id="branch"></div>
+        <div class="row">
+          <span id="status"></span>
+          <button data-op="show" title="刷新本地视图">刷新</button
+          ><button data-op="pull">↓ 拉取</button
+          ><button data-op="push">↑ 推送</button>
+        </div>
+      </header>
+      <section id="page"></section>
+    </main>
+    <dialog>
+      <form>
+        <div class="between">
+          <h2 id="heading"></h2>
+          <button type="button" aria-label="关闭" data-op="close">×</button>
+        </div>
+        <div id="fields"></div>
+        <div id="error" role="alert"></div>
+        <div id="actions"></div>
+      </form>
+    </dialog>
+    <div id="toast" role="status"></div>
+  </body>
+</html>

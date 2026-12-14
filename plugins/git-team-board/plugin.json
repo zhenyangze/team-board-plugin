@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "git-team-board",
+  "version": "1.0.1",
+  "description": "通过插件设置连接团队 Git 仓库，使用看板或命令行分配任务、交接上下文、同步个人消息和归档记录。",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Git 团队看板",
+        "shortDescription": "按项目分配任务，用 Git 同步进度和交接记录",
+        "longDescription": "通过插件设置连接团队 Git 仓库，使用看板或命令行分配任务、交接上下文、同步个人消息和归档记录。",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "logo": "./assets/board.svg",
+        "composerIcon": "./assets/board.svg",
+        "defaultPrompt": [
+          "打开我的团队看板",
+          "拉取团队看板，总结我的任务和最近的交接记录",
+          "把本轮工作的结果和验证情况追加到指定任务"
+        ]
+      }
+    }
+  }
+}

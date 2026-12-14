@@ -1,0 +1,91 @@
+"""Loopback UI. An unguessable URL fragment authorizes a single server session."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from subprocess import TimeoutExpired
+
+
+def serve(snapshot, action, open_browser=False) -> None:
+    token = secrets.token_urlsafe(32)
+    lock = threading.Lock()
+    root = Path(__file__).parent
+    files = {
+        "/": ("index.html", "text/html"),
+        "/board.js": ("board.js", "text/javascript"),
+        "/board.css": ("board.css", "text/css"),
+        "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, content, mime="application/json", status=200):
+            self.send_response(status)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            )
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(content)
+
+        def do_GET(self):
+            if self.path not in files or self.headers.get("Host") != host:
+                return self.send_error(404)
+            path, mime = files[self.path]
+            self.send((root / path).read_bytes(), mime)
+
+        def do_POST(self):
+            if (
+                self.path != "/api"
+                or self.headers.get("Host") != host
+                or self.headers.get("Origin") != "http://" + host
+                or not secrets.compare_digest(self.headers.get("X-Board", ""), token)
+            ):
+                return self.send_error(403)
+            try:
+                size = int(self.headers.get("Content-Length", 0))
+                if not 0 < size <= 500000:
+                    return self.send_error(413)
+                payload = json.loads(self.rfile.read(size))
+                kind = payload["kind"]
+                with lock:
+                    result = action(kind, payload) if kind != "show" else {}
+                    response = (
+                        result
+                        if kind in ("detail", "mail")
+                        else {
+                            "board": snapshot(
+                                bool(payload.get("archives")), compact=True
+                            ),
+                            **result,
+                        }
+                    )
+                self.send(json.dumps(response).encode())
+            except (
+                ValueError,
+                KeyError,
+                IndexError,
+                TypeError,
+                OSError,
+                TimeoutExpired,
+            ) as exc:
+                self.send(json.dumps({"error": str(exc)}).encode(), status=400)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        host = "127.0.0.1:" + str(server.server_port)
+        print(f"http://{host}/#{token}", flush=True)
+        if open_browser:
+            import webbrowser
+
+            webbrowser.open(f"http://{host}/#{token}")
+        server.serve_forever()

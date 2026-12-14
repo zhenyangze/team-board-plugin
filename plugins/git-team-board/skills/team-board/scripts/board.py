@@ -1,0 +1,673 @@
+"""Git-backed team board. No checkout, working tree, index or database."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import settings
+import storage
+import re
+import secrets
+import subprocess
+import sys
+from datetime import datetime, timezone
+from functools import lru_cache
+
+
+LOCAL = "refs/team-board/local"
+TRACK = "refs/team-board/origin"
+CONFIG = {}
+REPO = None
+REMOTE = ""
+STAGES = ("待办", "进行中", "待验收", "已完成")
+
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        raise ValueError(message)
+
+
+def git(*args: str, data: bytes = b"", optional: bool = False) -> bytes:
+    require(REPO, "请先配置插件的 Git 仓库")
+    return settings.run(args[0], *args[1:], repo=REPO, data=data, optional=optional)
+
+
+def connect() -> None:
+    global CONFIG, REPO, REMOTE
+    CONFIG = settings.load()
+    REPO = None
+    if all(CONFIG.values()):
+        CONFIG = settings.validate(CONFIG)
+        REPO = settings.prepare(CONFIG)
+        REMOTE = "refs/heads/" + CONFIG["branch"]
+
+
+def ref(name: str) -> str:
+    return git("rev-parse", "--verify", "--quiet", name, optional=True).decode().strip()
+
+
+def identity() -> str:
+    return CONFIG["email"]
+
+
+def clean(value: str, limit: int = 120, *, empty: bool = False) -> str:
+    require(
+        isinstance(value, str) and len(value) <= limit and "\0" not in value,
+        f"文本无效或超过 {limit} 字符",
+    )
+    require(empty or value.strip(), "请填写必填项")
+    return value.strip()
+
+
+def stages_of(values: list) -> list:
+    require(
+        isinstance(values, list) and 2 <= len(values) <= 12, "项目需要 2 至 12 个阶段"
+    )
+    stages = [clean(s, 24) for s in values]
+    require(len(set(stages)) == len(stages), "阶段名称不能重复")
+    return stages
+
+
+def order(e: dict):
+    return e["seq"], e["id"]
+
+
+def check(event: dict) -> None:
+    require(
+        event["version"] == 1 and type(event["seq"]) is int and event["seq"] > 0,
+        "错误的事件格式",
+    )
+    settings.address(event["by"])
+    clean(event["author"])
+    datetime.fromisoformat(event["at"])
+    for email in event.get("to", []):
+        settings.address(email)
+    if event["kind"] == "project":
+        clean(event["name"])
+        stages_of(event["stages"])
+    elif event["kind"] in ("read", "file", "unfile"):
+        require(
+            all(re.fullmatch("[a-f0-9]{16}", x) for x in event["messages"]), "无效消息"
+        )
+    else:
+        clean(event["note"], 30000, empty=event["kind"] == "create")
+
+
+def project_record(e: dict) -> dict:
+    return {key: e[key] for key in ("name", "id", "stages")}
+
+
+def make_card(history: list, project: dict) -> dict:
+    first = history[0]
+    require(
+        first["kind"] == "create" and first["project"] == project["id"],
+        "任务缺少创建记录",
+    )
+    heads, states = {}, set()
+    for e in history:
+        check(e)
+        require(e.get("task", e["id"]) == first["id"], "错误的任务编号")
+        if e["kind"] == "note":
+            continue
+        if e["kind"] != "create":
+            require(
+                e["kind"] in ("change", "archive", "restore")
+                and e["parents"]
+                and set(e["parents"]) <= states,
+                "任务缺少前序状态",
+            )
+            for parent in e["parents"]:
+                heads.pop(parent, None)
+        require(e["stage"] in project["stages"], "阶段不存在")
+        if e["owner"]:
+            settings.address(e["owner"])
+        heads[e["id"]] = {k: e[k] for k in ("id", "author", "owner", "stage", "kind")}
+        states.add(e["id"])
+    conflict = (
+        len({(h["owner"], h["stage"], h["kind"] == "archive") for h in heads.values()})
+        > 1
+    )
+    current = list(heads.values())[-1]
+    archived = ""
+    if current["kind"] == "archive" and not conflict:
+        archived = next(
+            e["at"][:7] for e in reversed(history) if e["id"] == current["id"]
+        )
+    last = history[-1]
+    return dict(
+        id=first["id"],
+        title=clean(first["title"]),
+        project=project["id"],
+        creator=first["by"],
+        archived=archived,
+        heads=list(heads.values()),
+        conflict=conflict,
+        owner=current["owner"],
+        stage=current["stage"],
+        count=len(history),
+        latest=dict(at=last["at"], note=last["note"][:160]),
+        seq=last["seq"],
+    )
+
+
+def history_for(head: str, tid: str) -> list:
+    require(re.fullmatch("[0-9a-f]{16}", tid), "无效任务编号")
+    paths = storage.files(git, head, f"history/{tid[:2]}/{tid}/")
+    records = [e for _, _, e in storage.values(git, paths)]
+    require(records, "找不到任务")
+    return sorted(records, key=order)
+
+
+def inbox_state(records: list) -> list:
+    seen, archived = set(), set()
+    result = []
+    for event in sorted(records, key=order):
+        check(event)
+        kind = event["kind"]
+        if kind in ("read", "file", "unfile"):
+            require(event["by"] == identity(), "回执身份不匹配")
+            if kind == "unfile":
+                archived.difference_update(event["messages"])
+            else:
+                (seen if kind == "read" else archived).update(event["messages"])
+        else:
+            require(identity() in event["to"], "消息收件人不匹配")
+            result.append(event)
+    return [
+        dict(e, read=e["id"] in seen, archived=e["id"] in archived)
+        for e in reversed(result)
+    ]
+
+
+@lru_cache(maxsize=3)
+def overview(head: str, email: str, include_archive: bool) -> dict:
+    paths = ["projects/", f"people/{storage.member(email)}/"]
+    if include_archive:
+        paths.append("archive/")
+    projects, tasks, mail = [], [], []
+    for path, _, e in storage.values(git, storage.files(git, head, *paths)):
+        if path.startswith("people/"):
+            mail.append(e)
+        elif path.endswith("/project.json"):
+            check(e)
+            projects.append(project_record(e))
+        else:
+            require(
+                storage.card_path(e) == path
+                and re.fullmatch("[0-9a-f]{16}", e["project"]),
+                "任务路径错误",
+            )
+            tasks.append(e)
+    return dict(
+        projects=sorted(projects, key=lambda p: p["name"]),
+        tasks=sorted(tasks, key=lambda t: (-t["seq"], t["id"])),
+        inbox=inbox_state(mail),
+    )
+
+
+def snapshot(include_archive=False, compact=False) -> dict:
+    if settings.load() != CONFIG:
+        connect()
+    head, track = (ref(LOCAL), ref(TRACK)) if REPO else ("", "")
+    view = overview(head, identity(), include_archive)
+    if compact:
+        view = {
+            **view,
+            "inbox": [
+                {**e, "note": e["note"][:200], "truncated": len(e["note"]) > 200}
+                for e in view["inbox"]
+            ],
+        }
+    return dict(
+        **view,
+        revision=head,
+        me=identity(),
+        config=CONFIG,
+        connection=settings.connection(CONFIG),
+        tracked=track,
+        pending=head != track,
+    )
+
+
+def commit_events(changes: dict, parents: list, subject: str) -> str:
+    if not parents[0]:
+        changes["board-format.json"] = storage.object_id(
+            git, {"format": "git-team-board", "version": 1}
+        )
+    tree = storage.write_tree(REPO, parents[0], changes)
+    links = [arg for parent in parents if parent for arg in ("-p", parent)]
+    return (
+        git(
+            "-c",
+            "user.name=" + CONFIG["name"],
+            "-c",
+            "user.email=" + identity(),
+            "commit-tree",
+            tree,
+            *links,
+            "-m",
+            subject,
+        )
+        .decode()
+        .strip()
+    )
+
+
+def advance(head: str, new: str) -> None:
+    # CAS also protects simultaneous edits from multiple Codex sessions.
+    git("update-ref", "--no-deref", LOCAL, new, head)
+
+
+def edit(head: str, kind: str, fields: dict) -> str:
+    view = overview(head, identity(), kind == "restore")
+    previous = []
+    task = None
+    key = secrets.token_hex(8)
+    me = identity()
+    require(me, "请在插件设置中配置身份")
+    event = dict(
+        id=key,
+        version=1,
+        kind=kind,
+        by=me,
+        author=CONFIG["name"],
+        seq=max(
+            [0]
+            + [t["seq"] for t in view["tasks"]]
+            + [m["seq"] for m in view["inbox"]]
+            + [int(datetime.now(timezone.utc).timestamp() * 1000000)]
+        )
+        + 1,
+        at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+    recipients = {settings.address(a) for a in fields.get("notify", [])}
+    if kind in ("read", "file", "unfile"):
+        ids = {
+            e["id"]
+            for e in view["inbox"]
+            if (
+                not e["read"] if kind == "read" else e["archived"] == (kind == "unfile")
+            )
+        }
+        if fields.get("message") != "all":
+            ids &= {fields["message"]}
+        require(ids, "没有符合条件的消息")
+        event["messages"] = sorted(ids)[:10000]
+    elif kind == "message":
+        require(recipients, "请指定收件人")
+        event.update(note=clean(fields["note"], 30000), to=sorted(recipients))
+    elif kind == "project":
+        name = clean(fields["name"])
+        require(not any(p["name"] == name for p in view["projects"]), "同名项目已存在")
+        event.update(name=name, stages=stages_of(fields.get("stages", list(STAGES))))
+    else:
+        event["note"] = clean(fields.get("note", ""), 30000, empty=kind == "create")
+        if kind == "create":
+            project = next(
+                (p for p in view["projects"] if p["id"] == fields["project"]), None
+            )
+            require(project, "找不到项目")
+            event.update(
+                title=clean(fields["title"]),
+                project=project["id"],
+                stage=project["stages"][0],
+                owner=clean(fields.get("owner", ""), empty=True).lower(),
+            )
+        else:
+            task = next((t for t in view["tasks"] if t["id"] == fields["task"]), None)
+            require(task, "找不到任务")
+            if kind != "note":
+                responsible = me == task["creator"] or any(
+                    h["owner"] == me for h in task["heads"]
+                )
+                claim = (
+                    kind == "change"
+                    and not task["conflict"]
+                    and not task["owner"]
+                    and fields.get("owner", "").lower() == me
+                )
+                require(
+                    responsible or claim,
+                    "仅创建者和负责人可更新；未分配的任务可认领，其他成员可追加记录",
+                )
+                if "expected" in fields:
+                    require(
+                        sorted(fields["expected"])
+                        == sorted(h["id"] for h in task["heads"]),
+                        "任务状态已更新，请重新打开卡片核对",
+                    )
+            event["task"] = task["id"]
+            recipients.update(h["owner"] for h in task["heads"])
+            recipients.add(task["creator"])
+            previous = history_for(head, task["id"])
+            project = next(p for p in view["projects"] if p["id"] == task["project"])
+            require(bool(task["archived"]) == (kind == "restore"), "请先恢复归档任务")
+            if kind in ("archive", "restore"):
+                require(not task["conflict"], "请先解决冲突")
+                event.update(
+                    parents=[h["id"] for h in task["heads"]],
+                    stage=task["stage"],
+                    owner=task["owner"],
+                )
+            if kind == "change":
+                if task["conflict"]:
+                    require(
+                        "owner" in fields and "stage" in fields,
+                        "请明确选择冲突后的负责人和阶段",
+                    )
+                event.update(
+                    parents=[e["id"] for e in task["heads"]],
+                    stage=fields.get("stage", task["stage"]),
+                    owner=clean(fields.get("owner", task["owner"]), empty=True).lower(),
+                )
+        recipients.add(event.get("owner", ""))
+        event["to"] = sorted(recipients - {"", me})
+    check(event)
+    blob = storage.object_id(git, event)
+    changes = {
+        path: blob for path in [storage.event_path(event), *storage.projection(event)]
+    }
+    if kind in ("create", "change", "note", "archive", "restore"):
+        card = make_card(previous + [event], project)
+        if task:
+            changes[storage.card_path(task)] = None
+        changes[storage.card_path(card)] = storage.object_id(git, card)
+    new = commit_events(changes, [head], f"board: {kind} {event.get('task', key)}")
+    advance(head, new)
+    return key
+
+
+def pull(head: str) -> str:
+    if not git("ls-remote", "--heads", CONFIG["url"], REMOTE).strip():
+        require(not ref(TRACK), "远端看板分支已被移除，请先与团队核对")
+        return "远端暂无看板，首次推送将创建分支"
+    git(
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        "--no-write-fetch-head",
+        CONFIG["url"],
+        f"{REMOTE}:{TRACK}",
+    )
+    remote = ref(TRACK)
+    require(
+        git("ls-tree", remote, "--", "board-format.json")
+        and json.loads(git("show", remote + ":board-format.json"))
+        == {"format": "git-team-board", "version": 1},
+        "指定分支已有其他内容，请使用专用看板分支",
+    )
+    base = (
+        git("merge-base", head, remote, optional=True).decode().strip()
+        if head and head != remote
+        else head
+    )
+    if base and remote != base:
+        require(
+            not git(
+                "diff-tree",
+                "--no-commit-id",
+                "-r",
+                "--no-renames",
+                "--diff-filter=MDT",
+                base,
+                remote,
+                "--",
+                "history/",
+            ),
+            "远端改写了历史事件，已保留本地数据",
+        )
+    if head != remote and base != remote:
+        if not head or base == head:
+            overview(remote, identity(), False)
+            advance(head, remote)
+        else:
+            advance(head, merge(head, remote))
+    if any(t["conflict"] for t in overview(ref(LOCAL), identity(), False)["tasks"]):
+        return "已拉取，存在并发修改，请确认冲突任务的负责人和阶段"
+    return "已拉取团队看板"
+
+
+def merge(head: str, remote: str) -> str:
+    """Union immutable events, regenerating only cards affected by incoming events."""
+    changes = {}
+    delta = git(
+        "diff-tree",
+        "-r",
+        "--no-renames",
+        "--no-commit-id",
+        "--raw",
+        "--no-abbrev",
+        head,
+        remote,
+        "--",
+        "history/",
+    )
+    for line in delta.decode().splitlines():
+        info, path = line.split("\t", 1)
+        *_, oid, status = info.split()
+        if status == "D":
+            continue
+        require(
+            status == "A"
+            and re.fullmatch(
+                "history/[a-f0-9]{2}/[a-f0-9]{16}/[0-9-]{7}/[a-f0-9]{16}\\.json", path
+            ),
+            "远端事件被改写",
+        )
+        changes[path] = oid
+    incoming = list(storage.values(git, changes))
+    current = overview(head, identity(), True)
+    projects = {p["id"]: p for p in current["projects"]}
+    cards = {t["id"]: t for t in current["tasks"]}
+    affected = {}
+    for path, blob, event in incoming:
+        check(event)
+        require(storage.event_path(event) == path, "错误的事件路径")
+        for filename in storage.projection(event):
+            changes[filename] = blob
+        if event["kind"] == "project":
+            projects[event["id"]] = project_record(event)
+        elif event["kind"] in ("create", "change", "note", "archive", "restore"):
+            tid = event.get("task", event["id"])
+            affected.setdefault(tid, []).append(event)
+    paths = {}
+    folders = [f"history/{tid[:2]}/{tid}/" for tid in affected if tid in cards]
+    for start in range(0, len(folders), 500):
+        paths.update(storage.files(git, head, *folders[start : start + 500]))
+    for _, _, event in storage.values(git, paths):
+        affected[event.get("task", event["id"])].append(event)
+    for tid, history in affected.items():
+        history.sort(key=order)
+        card = make_card(history, projects[history[0]["project"]])
+        if tid in cards:
+            changes[storage.card_path(cards[tid])] = None
+        changes[storage.card_path(card)] = storage.object_id(git, card)
+    return commit_events(changes, [head, remote], "board: merge team updates")
+
+
+def action(kind: str, fields: dict) -> dict:
+    if settings.load() != CONFIG:
+        connect()
+    if "connection" in fields:
+        require(
+            fields["connection"] == settings.connection(CONFIG),
+            "连接已切换，请刷新看板",
+        )
+    if kind == "configure":
+        settings.save(fields)
+        connect()
+        return dict(message="插件设置已保存，请拉取团队看板")
+    head = ref(LOCAL)
+    if "revision" in fields and kind not in (
+        "note",
+        "change",
+        "archive",
+        "restore",
+        "message",
+        "create",
+    ):
+        require(fields["revision"] == head, "本地看板已变化，请刷新后重试")
+    if kind == "detail":
+        return {"history": history_for(head, fields["task"])}
+    if kind == "mail":
+        return {
+            "body": next(
+                (
+                    e["note"]
+                    for e in overview(head, identity(), False)["inbox"]
+                    if e["id"] == fields["message"]
+                ),
+                "",
+            )
+        }
+    if kind == "pull":
+        message = pull(head)
+    elif kind == "push":
+        require(head, "看板为空")
+        for attempt in range(3):
+            pull(ref(LOCAL))
+            head = ref(LOCAL)
+            try:
+                git(
+                    "push",
+                    "--no-follow-tags",
+                    "--recurse-submodules=no",
+                    CONFIG["url"],
+                    f"{head}:{REMOTE}",
+                )
+                break
+            except ValueError:
+                if attempt == 2:
+                    raise
+                latest = (
+                    git("ls-remote", "--heads", CONFIG["url"], REMOTE).decode().split()
+                )
+                if not latest or latest[0] == ref(TRACK):
+                    raise
+        git("update-ref", "--no-deref", TRACK, head)
+        message = "已推送到 " + CONFIG["branch"]
+        if any(t["conflict"] for t in overview(head, identity(), False)["tasks"]):
+            message += "，并发修改已保留，请确认标记的任务"
+    else:
+        require(
+            kind
+            in (
+                "project",
+                "create",
+                "change",
+                "note",
+                "message",
+                "read",
+                "file",
+                "unfile",
+                "archive",
+                "restore",
+            ),
+            "未知操作",
+        )
+        key = edit(head, kind, fields)
+        return dict(message="已提交到本地看板", id=key)
+    return dict(message=message)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("pull", "push", "serve"):
+        commands.add_parser(name)
+    config = commands.add_parser("configure")
+    for key in ("url", "branch", "name", "email"):
+        config.add_argument(
+            "--" + key,
+            required=key != "branch",
+            default="codex/team-board" if key == "branch" else None,
+        )
+    inbox = commands.add_parser("inbox")
+    inbox.add_argument("--unread", action="store_true")
+    inbox.add_argument("--archived", action="store_true")
+    for kind in ("read", "file", "unfile"):
+        commands.add_parser(kind).add_argument("message")
+    commands.add_parser("ui", help="在浏览器中打开看板")
+    show = commands.add_parser("show")
+    show.add_argument("--archived", action="store_true")
+    show.add_argument("--mine", action="store_true")
+    show.add_argument("--project")
+    show.add_argument("--task")
+    for name in (
+        "project",
+        "create",
+        "note",
+        "change",
+        "message",
+        "archive",
+        "restore",
+    ):
+        cmd = commands.add_parser(name)
+        if name == "project":
+            cmd.add_argument("name")
+            cmd.add_argument("--stages", nargs="+")
+        elif name == "create":
+            cmd.add_argument("project")
+            cmd.add_argument("title")
+        elif name != "message":
+            cmd.add_argument("task")
+        if name in ("create", "change"):
+            cmd.add_argument("--owner")
+        if name == "change":
+            cmd.add_argument("--stage")
+        if name != "project":
+            cmd.add_argument("--notify", action="append", required=name == "message")
+            cmd.add_argument("--note", required=name != "create")
+    args = parser.parse_args()
+    connect()
+    if args.command in ("serve", "ui"):
+        from web import serve
+
+        serve(snapshot, action, open_browser=args.command == "ui")
+        return
+    if args.command == "inbox":
+        result = [
+            e
+            for e in snapshot()["inbox"]
+            if (not args.unread or not e["read"]) and args.archived == e["archived"]
+        ]
+    elif args.command == "show":
+        result = snapshot(args.archived or bool(args.task))
+        result.pop("inbox")
+        if args.mine:
+            require(result["me"], "请先配置插件身份")
+        result["tasks"] = [
+            t
+            for t in result["tasks"]
+            if (args.task or bool(t["archived"]) == args.archived)
+            and (not args.mine or any(e["owner"] == result["me"] for e in t["heads"]))
+            and (not args.project or t["project"] == args.project)
+            and (not args.task or t["id"] == args.task)
+        ]
+        if args.task:
+            require(result["tasks"], "找不到任务")
+            result["tasks"][0]["history"] = history_for(result["revision"], args.task)
+    else:
+        result = action(
+            args.command, {k: v for k, v in vars(args).items() if v is not None}
+        )
+        result["revision"] = ref(LOCAL)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except (
+        ValueError,
+        StopIteration,
+        KeyError,
+        TypeError,
+        IndexError,
+        OSError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        sys.exit(f"看板操作失败 · {exc}")
