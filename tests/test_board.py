@@ -1104,6 +1104,18 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(old["totals"]["assigned"], 0)
         self.assertEqual(old["totals"]["finished"], 1)
 
+    def test_density_is_local_to_profile(self):
+        old = self.call("a", "show", "--cached")
+        self.assertEqual(old["density"], "compact")
+        self.call("a", "density", "standard")
+        new = self.call("a", "show", "--cached")
+        self.assertEqual(new["density"], "standard")
+        self.assertEqual(old["revision"], new["revision"])
+        self.assertEqual(old["language"], new["language"])
+        self.assertEqual(self.call("b", "show", "--cached")["density"], "compact")
+        self.call("a", "density", "compact")
+        self.assertEqual(self.call("a", "show", "--cached")["density"], "compact")
+
     def test_language_does_not_change_git(self):
         old = self.call("a", "show", "--cached")
         self.call("a", "language", "en")

@@ -204,12 +204,15 @@ async function download(id) {
 function badges(card) {
   const { priority, due, overdue } = card;
   return `<div class="badges"><span class="prio ${priority}">${esc(priorityLabel(priority))}</span>
-    ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
-    ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${due ? `<span class="${overdue ? "warn" : ""}">${overdue ? t("已逾期") + " · " : ""}${esc(due)}</span>` : ""}
+    ${taskFlags(card)}</div>`;
+}
+function taskFlags(card) {
+  return `${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
+    ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
     ${card.children.length ? t("子任务") + " " + card.children_done + "/" + card.children.length : ""}
-    ${card.resources.length ? t("资料") + " " + card.resources.length : ""}</div>`;
+    ${card.resources.length ? t("资料") + " " + card.resources.length : ""}`.trim();
 }
 function taskName(card, id) {
   return task(id)?.title || card?.archived_links?.[id] || id;

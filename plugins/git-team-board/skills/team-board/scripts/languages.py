@@ -8,6 +8,7 @@ from pathlib import Path
 
 import settings
 
+DENSITIES = ("compact", "standard")
 CHOICES = ("auto", "zh-CN", "en")
 EN = json.loads(Path(__file__).with_name("en.json").read_text(encoding="utf-8"))
 
@@ -17,13 +18,21 @@ def preference() -> str:
     return path.read_text().strip() if path.exists() else "auto"
 
 
-def save(value: str) -> None:
-    if value not in CHOICES:
-        raise ValueError("Unsupported language")
+def density() -> str:
+    path = settings.HOME / "density"
+    if path.is_file() and path.read_text().strip() == "standard":
+        return "standard"
+    return "compact"
+
+
+def save(value: str, key: str = "language") -> None:
+    choices = {"language": CHOICES, "density": DENSITIES}
+    if key not in choices or value not in choices[key]:
+        raise ValueError("Unsupported display preference")
     settings.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=settings.HOME, mode="w", delete=False) as f:
         f.write(value)
-    os.replace(f.name, settings.HOME / "language")
+    os.replace(f.name, settings.HOME / key)
 
 
 def current() -> str:
@@ -89,6 +98,7 @@ COMMANDS = {
     "unfile": "恢复消息",
     "read": "标为已读",
     "language": "显示语言",
+    "density": "项目看板密度",
 }
 
 

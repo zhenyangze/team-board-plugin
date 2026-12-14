@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 import secrets
+import languages
 import library
 import threading
 import updater
@@ -96,7 +97,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     updater.schedule()
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
-                    if kind in ("report", "preview"):
+                    if kind in ("report", "preview", "density"):
                         self.send(json.dumps(result).encode())
                         return
                     if kind == "download":
@@ -105,6 +106,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     unchanged = (
                         kind == "sync"
                         and payload.get("today") == date.today().isoformat()
+                        and payload.get("density") == languages.density()
                         and result["revision"] == payload.get("revision")
                         and result["synced"]
                         and not payload.get("pending")

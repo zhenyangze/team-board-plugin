@@ -467,6 +467,8 @@ textarea {
     gap: 6px;
   }
   nav > button {
+    flex: none;
+    max-width: 70vw;
     width: auto;
   }
   nav .between {
@@ -1108,4 +1110,191 @@ th {
   display: block;
   margin-top: 6px;
   overflow-wrap: anywhere;
+}
+
+/* Keep project controls and stage totals in view while browsing long columns. */
+@media (min-width: 841px) {
+  body:has(.projectBoard) {
+    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body:has(.projectBoard) aside,
+  main:has(.projectBoard) {
+    min-height: 0;
+    overflow: auto;
+  }
+  main:has(.projectBoard) {
+    display: flex;
+    flex-direction: column;
+  }
+  main:has(.projectBoard) header {
+    padding: 12px 22px;
+  }
+}
+#page.projectBoard {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 14px 22px;
+}
+.projectBoard .tabs {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+.projectBoard .tabs button,
+.projectBoard .tools :is(input, select),
+.projectHeading button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.projectHeading {
+  margin-bottom: 12px;
+}
+.projectHeading h1 {
+  font-size: 23px;
+}
+.projectHeading .row {
+  flex-wrap: wrap;
+}
+.projectHeading .summary {
+  margin: 0 0 0 8px;
+  gap: 7px;
+}
+.projectHeading progress {
+  width: 90px;
+}
+.projectBoard .tools {
+  margin-bottom: 12px;
+  gap: 8px;
+}
+.projectBoard .tools .segment button {
+  padding: 5px 11px;
+}
+#matches:empty {
+  display: none;
+}
+.density button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+}
+.density svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  fill: none;
+  stroke-linecap: round;
+}
+.projectBoard #cards {
+  flex: 1;
+  min-height: 220px;
+}
+.projectBoard .lanes {
+  height: 100%;
+  gap: 10px;
+  padding-bottom: 0;
+}
+.projectBoard .lane {
+  flex-basis: 239px;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 6px 0;
+  min-height: 0;
+}
+.projectBoard .lane > .between {
+  padding: 0 7px 7px;
+}
+.laneBody {
+  position: relative;
+  overflow-y: auto;
+  flex: 1;
+  padding: 2px;
+}
+.laneBody :focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 0;
+}
+.laneBody [data-op="moreLane"] {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.compact .card {
+  padding: 9px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+}
+.cardTitle,
+.cardMeta {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+}
+.cardTitle .prio {
+  padding: 1px 5px;
+}
+.cardTitle h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cardMeta {
+  align-items: center;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.cardMeta .mono {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.cardMeta .person {
+  gap: 5px;
+  font-size: 12px;
+}
+.cardMeta .avatar {
+  height: 19px;
+  width: 19px;
+  font-size: 11px;
+}
+.cardMeta time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.compact .card .badges {
+  margin: 5px 0 0;
+}
+@media (max-width: 840px) {
+  #page.projectBoard {
+    padding: 10px 12px;
+  }
+  .projectBoard #cards {
+    height: 68dvh;
+    flex: none;
+  }
+  .projectBoard .lanes {
+    scroll-snap-type: x proximity;
+  }
+  .projectBoard .lane {
+    flex-basis: min(300px, 90%);
+    scroll-snap-align: start;
+  }
+  .projectHeading .summary {
+    margin: 0;
+  }
+  .projectHeading progress {
+    width: 65px;
+  }
+  .projectBoard .tools input {
+    flex: 1 0 170px;
+  }
 }

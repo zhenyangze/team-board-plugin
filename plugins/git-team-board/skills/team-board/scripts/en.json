@@ -477,5 +477,11 @@
   "无法读取任务附件": "Cannot read task attachment",
   "校验任务关联文件，无需导出": "Verify linked task files without exporting them",
   "任务关联资料缺失": "Linked task resources missing",
-  "保存建单时的文件副本。同步后，仓库成员可在其他电脑下载，原文件的改动不会自动同步。": "Saves a copy when you create the task. After sync, repository readers can download it on any device. Later local edits stay local."
+  "保存建单时的文件副本。同步后，仓库成员可在其他电脑下载，原文件的改动不会自动同步。": "Saves a copy when you create the task. After sync, repository readers can download it on any device. Later local edits stay local.",
+  "项目看板密度": "Board density",
+  "紧凑": "Compact",
+  "标准": "Standard",
+  "搜索任务、编号或负责人": "Search tasks, IDs or owners",
+  "冲突": "Conflict",
+  "匹配": "Matches"
 }

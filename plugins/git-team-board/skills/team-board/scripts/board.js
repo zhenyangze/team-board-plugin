@@ -7,6 +7,8 @@ const esc = (v) =>
     .replaceAll('"', "&quot;");
 const token = location.hash.slice(1);
 const icons = {
+  compact: "M3 4h18M3 9h18M3 14h18M3 19h18",
+  standard: "M3 4h18v6H3zM3 14h18v6H3z",
   focus: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17l2 2 5-5",
   box: "M3 5h18v14H3z M3 13h5l2 3h4l2-3h5",
   mine: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21v-2a8 5 0 0 1 16 0v2",
@@ -95,6 +97,7 @@ async function sync(manual) {
       body: JSON.stringify({
         kind: "sync",
         today: data.today,
+        density: data.density,
         connection: data.connection,
         revision: data.revision,
         pending: data.pending,
@@ -110,7 +113,8 @@ async function sync(manual) {
     if (result.board) {
       const changed =
         result.board.revision !== data.revision ||
-        result.board.today !== data.today;
+        result.board.today !== data.today ||
+        result.board.density !== data.density;
       if (changed && dialog.open && workspace && !workspace.reading) {
         await receiveUpdates(result.board, start);
         return;
@@ -158,9 +162,14 @@ async function api(kind, fields = {}) {
   const discussing = ["comment", "edit-comment", "withdraw", "react"].includes(
     kind,
   );
-  const saving = !["show", "detail", "mail", "configure", "language"].includes(
-    kind,
-  );
+  const saving = ![
+    "show",
+    "detail",
+    "mail",
+    "configure",
+    "language",
+    "density",
+  ].includes(kind);
   if (saving) {
     $("#status").textContent = ui("正在保存并同步…");
     if (discussing) $("#discussionError").textContent = ui("正在保存并同步…");
@@ -184,6 +193,12 @@ async function api(kind, fields = {}) {
     if (response.status === 403) throw Error(ui("请从 Codex 重新打开看板"));
     const result = await response.json();
     if (result.error) throw Error(result.error);
+    if (kind === "density") {
+      data.density = result.density;
+      render();
+      $('.density [aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
     if (kind === "detail")
       return details(fields.task, result.history, result.comments);
     if (result.detail) {
@@ -295,6 +310,12 @@ function render() {
     esc(c.branch);
   const p = project(view),
     page = $("#page");
+  rememberLanes();
+  page.classList.toggle("projectBoard", Boolean(p && panel === "board"));
+  page.classList.toggle(
+    "compact",
+    Boolean(p && panel === "board" && data.density !== "standard"),
+  );
   if (view === "focus") return focusView();
   if (view === "inbox") return inbox();
   if (p && panel === "report") return reportView(p);
@@ -314,11 +335,18 @@ function render() {
     ),
   ].sort();
   const conflicts = list.filter((t) => t.conflict);
+  const summary = `<div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${ui("已完成")} ${completed} / ${list.length}
+  ${conflicts.length ? btn("task", conflicts.length + " " + ui("项冲突待确认"), conflicts[0].id, "warn") : ""}</div>`;
+  const heading = p
+    ? `<div class="between projectHeading">
+    <div class="row"><h1>${esc(p.name)}</h1>${summary}</div>
+    <div class="row">${densityControl()}${writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : ""}</div>
+  </div>`
+    : `<div class="between"><h1>${view === "archive" ? ui("归档任务") : ui("我的任务")}</h1>${btn("project", ui("＋ 新建项目"))}</div>${summary}`;
   page.innerHTML =
     (p ? tabs(p) : "") +
-    `<div class="between"><h1>${esc(p?.name || (view === "archive" ? ui("归档任务") : ui("我的任务")))}</h1>${p ? (writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : "") : btn("project", ui("＋ 新建项目"))}</div>
-  <div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${ui("已完成")} ${completed} / ${list.length}
-  ${conflicts.length ? btn("task", conflicts.length + " " + ui("项冲突待确认"), conflicts[0].id, "warn") : ""}</div>
+    heading +
+    `
   <div class="between tools">
   ${
     p
@@ -331,9 +359,9 @@ function render() {
           .join("")}</div>`
       : ui("跨项目任务")
   }
-  <div class="row">${p ? `<select aria-label="${ui("负责人筛选")}" id="owner">${opt("", ui("全部负责人"), "") + owners.map((o) => opt(o, o, filter)).join("")}</select>` : ""}
+  ${p ? '<small id="matches" role="status"></small>' : ""}<div class="row">${p ? `<select aria-label="${ui("负责人筛选")}" id="owner">${opt("", ui("全部负责人"), "") + owners.map((o) => opt(o, o, filter)).join("")}</select>` : ""}
   <select id="facet" aria-label="${ui("筛选任务")}">${[["", ui("全部优先级")], ["overdue", ui("已逾期")], ["blocked", ui("受阻")], ["child", ui("子任务")], ...priorities.map((k) => [k, priorityLabel(k)])].map(([val, name]) => opt(val, ui(name), facet)).join("")}</select>
-  <input type="search" id="search" placeholder="${ui("搜索任务或最新摘要")}" value="${esc(query)}"></div></div><div id="cards"></div>`;
+  <input type="search" id="search" placeholder="${ui(p ? "搜索任务、编号或负责人" : "搜索任务或最新摘要")}" value="${esc(query)}"></div></div><div id="cards"></div>`;
   $("#facet").onchange = (e) => {
     facet = e.target.value;
     cards();
@@ -353,8 +381,103 @@ function visible(t) {
   if (view === "archive") return Boolean(t.archived);
   return !t.archived && (view === "mine" ? mine(t) : t.project === view);
 }
+function densityControl() {
+  return `<div role="group" aria-label="${ui("项目看板密度")}" class="segment density">${[
+    ["compact", "紧凑"],
+    ["standard", "标准"],
+  ]
+    .map(([key, label]) => {
+      const selected = (data.density || "compact") === key;
+      return `<button type="button" data-op="density" data-id="${key}" aria-pressed="${selected}" class="${selected ? "active" : ""}">${icon(key)}${ui(label)}</button>`;
+    })
+    .join("")}</div>`;
+}
+
+function compactCard(t) {
+  const { priority, due, overdue } = t;
+  const date = due?.slice(0, 4) === data.today.slice(0, 4) ? due.slice(5) : due;
+  const deadline =
+    !done(t) && due === data.today
+      ? ui("今天到期")
+      : (overdue ? ui("已逾期") + " " : "") + (date || "");
+  const flags =
+    (t.conflict ? `<b class="warn">${ui("冲突")}</b>` : "") + taskFlags(t);
+  const hint = [
+    t.parent && "↳ " + taskName(t, t.parent),
+    t.title,
+    t.latest.note?.slice(0, 240),
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return btn(
+    "task",
+    `<div class="cardTitle" title="${esc(hint)}"><span class="prio ${esc(priority)}" title="${esc(priorityLabel(priority))}">${esc(priority)}</span>${t.parent ? '<span aria-label="' + ui("子任务") + '">↳</span>' : ""}<h3>${esc(t.title)}</h3></div>
+    <div class="cardMeta">${person(t.owner)}<span class="mono" title="${esc(t.id)}">#${esc(t.id.slice(0, 6))}</span>
+    ${due ? `<time class="${overdue ? "warn" : ""}" title="${esc(due)}" datetime="${esc(due)}">${esc(deadline)}</time>` : ""}</div>
+    ${flags ? `<div class="badges">${flags}</div>` : ""}`,
+    t.id,
+    "card",
+  );
+}
+
+// Anchor each column to a task, since changing density changes row heights.
+const laneBatch = 30;
+let lanesState = { limits: [] };
+function moreLabel(remaining) {
+  return ui("加载更多") + " · " + remaining;
+}
+function appendLane(button, index) {
+  const items = lanesState.groups[index];
+  const start = lanesState.limits[index] ?? laneBatch;
+  const end = start + laneBatch;
+  lanesState.limits[index] = end;
+  button.insertAdjacentHTML(
+    "beforebegin",
+    items.slice(start, end).map(lanesState.card).join(""),
+  );
+  button.parentElement.children[start]?.focus({ preventScroll: true });
+  if (end >= items.length) button.remove();
+  else button.textContent = moreLabel(items.length - end);
+}
+function rememberLanes() {
+  const lanes = $(".projectBoard .lanes");
+  if (!lanes) return;
+  lanesState.left = lanes.scrollLeft;
+  lanesState.anchors = Array.from(
+    lanes.querySelectorAll(".laneBody"),
+    (body) => {
+      if (!body.scrollTop) return null;
+      const first = Array.from(body.children).find(
+        (c) => c.offsetTop + c.offsetHeight > body.scrollTop,
+      );
+      return {
+        top: body.scrollTop,
+        id: first?.dataset.id,
+        offset: body.scrollTop - (first?.offsetTop || 0),
+      };
+    },
+  );
+}
+function restoreLanes() {
+  const lanes = $(".projectBoard .lanes");
+  if (!lanes || !lanesState.anchors) return;
+  lanes.scrollLeft = lanesState.left;
+  lanes.querySelectorAll(".laneBody").forEach((body, i) => {
+    const anchor = lanesState.anchors[i];
+    if (!anchor) return;
+    const card = Array.from(body.children).find(
+      (c) => c.dataset.id === anchor.id,
+    );
+    body.scrollTop = card
+      ? card.offsetTop + Math.min(anchor.offset, card.offsetHeight - 1)
+      : anchor.top;
+  });
+}
 function cards() {
   const p = project(view);
+  const needle = query.trim().toLowerCase();
+  const scope = JSON.stringify([data.connection, view, needle, filter, facet]);
+  if (scope !== lanesState.scope) lanesState = { scope, limits: [] };
   const list = data.tasks.filter(
     (t) =>
       visible(t) &&
@@ -367,43 +490,77 @@ function cards() {
           : t.heads.some(
               (h) => h.owner === (filter === "none" ? "" : filter),
             ))) &&
-      [t.id, t.title, t.latest.note, project(t.project).name, t.archived]
-        .join(" ")
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+      (!needle ||
+        [
+          "#" + t.id,
+          t.title,
+          t.latest.note,
+          p?.name ?? project(t.project).name,
+          t.archived,
+          t.owner,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)),
   );
-  const card = (t) => {
-    const latest = t.latest;
-    return btn(
-      "task",
-      `<div class="between"><span class="mono">#${t.id.slice(0, 6)}</span><small>${when(latest)}</small></div>
+  const card =
+    p && data.density !== "standard"
+      ? compactCard
+      : (t) => {
+          const latest = t.latest;
+          return btn(
+            "task",
+            `<div class="between"><span class="mono">#${t.id.slice(0, 6)}</span><small>${when(latest)}</small></div>
     ${t.conflict ? '<strong class="warn">' + ui("需确认并发修改") + "</strong>" : ""}
     ${!p ? `<small>${esc(project(t.project).name) + " " + esc(t.archived)} · ${esc(t.stage)}</small>` : ""}
     ${badges(t)}
     ${t.parent ? `<small>↳ ${esc(taskName(t, t.parent))}</small>` : ""}
     <h3>${esc(t.title)}</h3><p>${esc(latest.note || ui("暂无上下文"))}</p>
     <div class="between">${person(t.owner)}<small>${t.count} ${ui("条记录")}</small></div>`,
-      t.id,
-      "card",
-    );
-  };
+            t.id,
+            "card",
+          );
+        };
   const columns = p
     ? p.stages
     : view === "archive"
       ? [ui("已归档")]
       : [ui("待处理"), ui("已完成")];
+  const groups = columns.map(() => []);
+  const stages = new Map(columns.map((name, i) => [name, i]));
+  for (const item of list) {
+    const i = p
+      ? stages.get(item.stage)
+      : Number(view !== "archive" && done(item));
+    groups[i]?.push(item);
+  }
+  if (p) {
+    lanesState.groups = groups;
+    lanesState.card = card;
+    $("#matches").textContent =
+      needle || filter || facet ? ui("匹配") + " " + list.length : "";
+  }
   $("#cards").innerHTML =
     '<div class="lanes">' +
     columns
       .map((name, i) => {
-        const items = list.filter((t) =>
-          p ? t.stage === name : view === "archive" || done(t) === Boolean(i),
-        );
+        const items = groups[i];
+        const count = p ? (lanesState.limits[i] ?? laneBatch) : limit;
+        const more =
+          items.length > count
+            ? p
+              ? btn("moreLane", moreLabel(items.length - count), String(i))
+              : btn("more", ui("加载更多"))
+            : "";
+        const body =
+          items.slice(0, count).map(card).join("") + more ||
+          '<div class="empty">' + ui("暂无任务") + "</div>";
         return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${items.length}</span></div>
-    ${items.slice(0, limit).map(card).join("") + (items.length > limit ? btn("more", ui("加载更多")) : "") || '<div class="empty">' + ui("暂无任务") + "</div>"}</section>`;
+      ${p ? `<div class="laneBody">${body}</div>` : body}</section>`;
       })
       .join("") +
     "</div>";
+  if (p) restoreLanes();
 }
 function modal(title, fields, kind, label, extra = "") {
   resetWorkspace();
@@ -728,6 +885,12 @@ document.addEventListener("click", (e) => {
       limit = 30;
       if (id === "archive") api("show");
       else render();
+      break;
+    case "density":
+      if (id !== data.density) api("density", { density: id });
+      break;
+    case "moreLane":
+      appendLane(b, Number(id));
       break;
     case "more":
       limit += 30;

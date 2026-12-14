@@ -287,6 +287,7 @@ def snapshot(include_archive=False, compact=False) -> dict:
         me=identity(),
         config=CONFIG,
         language=languages.preference(),
+        density=languages.density(),
         connection=settings.connection(CONFIG),
         tracked=track,
         pending=head != track,
@@ -812,9 +813,9 @@ def action(kind: str, fields: dict) -> dict:
             fields["connection"] == settings.connection(CONFIG),
             "连接已切换，请刷新看板",
         )
-    if kind == "language":
-        languages.save(fields["language"])
-        return dict(language=languages.preference())
+    if kind in ("language", "density"):
+        languages.save(fields[kind], kind)
+        return {kind: fields[kind]}
     if kind == "configure":
         settings.save(fields)
         connect()
@@ -1012,6 +1013,7 @@ def main() -> None:
             "--" + name, dest="mode", action="store_const", const=name, help=help_text
         )
     commands.add_parser("language").add_argument("language", choices=languages.CHOICES)
+    commands.add_parser("density").add_argument("density", choices=languages.DENSITIES)
     for name in ("pull", "push", "sync", "serve"):
         commands.add_parser(name)
     config = commands.add_parser("configure")
@@ -1182,14 +1184,15 @@ def main() -> None:
             result["error"] = languages.translate(result["error"], LANG)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
+    if args.command in ("density", "language"):
+        value = getattr(args, args.command)
+        languages.save(value, args.command)
+        print(json.dumps({args.command: value}))
+        return
     if not getattr(args, "cached", False):
         updater.schedule()
     if args.command == "read" and args.project and args.message != "all":
         raise ValueError("项目筛选仅适用于 read all")
-    if args.command == "language":
-        languages.save(args.language)
-        print(json.dumps({"language": args.language}))
-        return
     if args.command == "configure" and args.url_stdin:
         import getpass
 
