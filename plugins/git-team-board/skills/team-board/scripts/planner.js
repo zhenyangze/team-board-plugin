@@ -45,15 +45,6 @@ const roleLabel = (key) =>
       inherit: "使用默认角色",
     }[key],
   );
-let indexedLibrary, resourceIndex;
-function resource(id) {
-  if (!id) return;
-  if (indexedLibrary !== data.library) {
-    indexedLibrary = data.library;
-    resourceIndex = new Map(indexedLibrary.map((item) => [item.id, item]));
-  }
-  return resourceIndex.get(id);
-}
 const stageLabel = (p, s) =>
   p?.stages.join("|") === "待办|进行中|待验收|已完成" ? t(s) : s;
 const priorities = ["P0", "P1", "P2", "P3"];
@@ -120,36 +111,6 @@ function editRole(subject) {
     "role",
     t("保存角色"),
   );
-}
-function pathLabel(item) {
-  const trail = [],
-    seen = new Set();
-  while (item && !seen.has(item.id)) {
-    seen.add(item.id);
-    trail.unshift(item.name);
-    item = resource(item.folder);
-  }
-  return trail.join(" / ");
-}
-function libraryView(p) {
-  const list = data.library.filter(
-    (e) => e.project === p.id && e.folder === folder,
-  );
-  const dir = resource(folder);
-  $("#page").innerHTML =
-    tabs(p) +
-    `<div class="between"><h1>${esc(p.name)}</h1>${writable(p) ? '<div class="row">' + btn("mkdir", t("新建文件夹")) + btn("upload", t("上传文件"), "", "primary") + "</div>" : ""}</div>
-    <div class="row summary">${dir ? btn("folder", t("返回上级"), dir.folder) : ""} ${t("项目资料库")} ${dir ? " / " + esc(pathLabel(dir)) : ""}</div>
-    ${
-      list
-        .map(
-          (
-            e,
-          ) => `<div class="entry between"><div><h3>${esc(e.name)}</h3><small>${e.kind === "mkdir" ? t("文件夹") : sizeText(e.size)} · ${esc(e.author)} · ${when(e)} · #${e.id}</small></div>
-    ${e.kind === "mkdir" ? btn("folder", t("打开"), e.id) : '<div class="row">' + btn("preview", t("预览"), e.id) + btn("download", t("下载"), e.id) + "</div>"}</div>`,
-        )
-        .join("") || '<div class="empty">' + t("此文件夹为空") + "</div>"
-    }`;
 }
 const sizeText = (n) =>
   n < 1024
@@ -232,13 +193,7 @@ function related(card, p) {
       .map((id) => {
         const r = resource(id);
         return r
-          ? btn(
-              "preview",
-              (r.kind === "mkdir" ? icon("project") : t("预览") + " · ") +
-                esc(pathLabel(r)),
-              id,
-              "linkItem",
-            )
+          ? btn("preview", fileIcon(r) + esc(pathLabel(r)), id, "linkItem")
           : "";
       })
       .join("") +
@@ -298,6 +253,7 @@ function setupPickers(p, card = {}) {
             btn(
               "choose",
               (chosen.has(id) ? "✓ " : "＋ ") +
+                (files && resource(id) ? fileIcon(resource(id)) : "") +
                 esc(label(id)) +
                 " · " +
                 esc(id.slice(0, 6)),

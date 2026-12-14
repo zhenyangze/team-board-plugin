@@ -222,7 +222,7 @@ async function displayMedia(blob, type, name, signal) {
   previewBody.append(media);
 }
 
-async function previewFile(id, trail = []) {
+async function previewFile(id, trail = [], state = libraryState()) {
   const file = resource(id);
   if (!file) return;
   resetPreview();
@@ -249,7 +249,8 @@ async function previewFile(id, trail = []) {
   const back = $("#previewBack");
   back.hidden = !trail.length;
   back.setAttribute("aria-label", t("返回文件夹"));
-  back.onclick = () => previewFile(trail[trail.length - 1], trail.slice(0, -1));
+  back.onclick = () =>
+    previewFile(trail.at(-1).id, trail.slice(0, -1), trail.at(-1).state);
   const save = $("#saveFile");
   save.hidden = dir;
   save.textContent = t("下载");
@@ -259,23 +260,12 @@ async function previewFile(id, trail = []) {
   previewBody.scrollTop = 0;
   previewBody.scrollLeft = 0;
   if (dir) {
-    const children = data.library.filter(
-      (e) => e.project === file.project && e.folder === id,
+    const mount = document.createElement("div");
+    mount.className = "folderPreview";
+    previewBody.append(mount);
+    showFiles(mount, file.project, id, state, (child) =>
+      previewFile(child, [...trail, { id, state }]),
     );
-    if (!children.length)
-      textBlock(previewBody, "p", t("此文件夹为空")).className = "empty";
-    for (const entry of children) {
-      const button = document.createElement("button");
-      button.className = "previewEntry";
-      textBlock(button, "span", entry.name);
-      textBlock(
-        button,
-        "small",
-        entry.kind === "mkdir" ? t("文件夹") : sizeText(entry.size),
-      );
-      button.onclick = () => previewFile(entry.id, [...trail, id]);
-      previewBody.append(button);
-    }
     return;
   }
   const type = mediaTypes.get(ext);

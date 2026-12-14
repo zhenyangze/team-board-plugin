@@ -7,6 +7,9 @@ const esc = (v) =>
     .replaceAll('"', "&quot;");
 const token = location.hash.slice(1);
 const icons = {
+  find: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+  newFolder: "M2 6V4h7l3 3h10v13H2V6M9 13h6m-3-3v6",
+  upload: "M4 15v5h16v-5M12 16V3M6 9l6-6 6 6",
   compact: "M3 4h18M3 9h18M3 14h18M3 19h18",
   standard: "M3 4h18v6H3zM3 14h18v6H3z",
   focus: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17l2 2 5-5",
@@ -229,12 +232,12 @@ async function api(kind, fields = {}) {
     language();
     if (kind === "project" || kind === "configure") {
       panel = "board";
-      folder = "";
+      resetLibrary();
       facet = "";
     }
     if (kind === "project") view = result.id;
     if (!view) view = data.projects[0]?.id || "";
-    render();
+    render(["mkdir", "upload"].includes(kind) ? result.id : undefined);
     if (result.synced !== undefined)
       failures = result.synced ? 0 : failures + 1;
     if (kind === "configure" || kind === "show") failures = 0;
@@ -254,7 +257,7 @@ async function api(kind, fields = {}) {
     document.body.removeAttribute("aria-busy");
   }
 }
-function render() {
+function render(added) {
   const c = data.config;
   const nav = (id, k, text, n) =>
     btn(
@@ -311,6 +314,7 @@ function render() {
   const p = project(view),
     page = $("#page");
   rememberLanes();
+  page.classList.toggle("libraryPage", Boolean(p && panel === "library"));
   page.classList.toggle("projectBoard", Boolean(p && panel === "board"));
   page.classList.toggle(
     "compact",
@@ -320,7 +324,7 @@ function render() {
   if (view === "inbox") return inbox();
   if (p && panel === "report") return reportView(p);
   if (p && panel === "members") return members(p);
-  if (p && panel === "library") return libraryView(p);
+  if (p && panel === "library") return libraryView(p, added);
   if (!p && view !== "mine" && view !== "archive") {
     page.innerHTML = `<div class="empty"><h2>${ui("开始团队协作")}</h2><p>${ui("看板会自动同步。创建第一个项目即可开始。")}</p>
     ${btn("project", ui("新建项目"), "", "primary")}</div>`;
@@ -880,7 +884,7 @@ document.addEventListener("click", (e) => {
     case "view":
       view = id;
       panel = "board";
-      folder = "";
+      resetLibrary();
       filter = query = facet = "";
       limit = 30;
       if (id === "archive") api("show");
@@ -933,12 +937,20 @@ document.addEventListener("click", (e) => {
       break;
     case "panel":
       panel = id;
-      folder = "";
+      resetLibrary();
       render();
       break;
-    case "folder":
+    case "libBack":
+      ({ folder, listing } = libraryHistory.pop());
+      libraryView(project(view));
+      break;
+    case "ancestor":
+      resetLibrary();
       folder = id;
-      render();
+      libraryView(project(view));
+      break;
+    case "folder":
+      enterFolder(id);
       break;
     case "role":
       editRole(id);

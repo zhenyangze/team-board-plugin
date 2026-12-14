@@ -1,0 +1,362 @@
+/* Project library and linked folders share the same compact list. */
+:root {
+  --lib-paper: #fff;
+  --lib-header: #f1f5f2;
+  --lib-hover: #edf7f1;
+  --lib-folder: #956118;
+  --lib-file: #4276b7;
+  --lib-media: #8a56b1;
+  --lib-pdf: #ba4c44;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lib-paper: #1a2421;
+    --lib-header: #23302b;
+    --lib-hover: #263b33;
+    --lib-folder: #ecc27e;
+    --lib-file: #8ebbff;
+    --lib-media: #c4a0ee;
+    --lib-pdf: #ff9f91;
+  }
+}
+#page.libraryPage {
+  padding: 18px 24px;
+}
+.libraryPage .tabs {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+}
+.libHeading h1 {
+  font-size: 23px;
+}
+.libHeading .row,
+.libTrail,
+.libTools,
+.libFoot {
+  flex-wrap: wrap;
+}
+.libHeading button,
+.libTools :is(input, select),
+.libFoot :is(button, input),
+.libTrail button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.libHeading svg,
+.libSearch svg {
+  width: 17px;
+  height: 17px;
+  vertical-align: -3px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  margin-right: 6px;
+}
+.libTrail {
+  margin: 12px 0;
+  gap: 7px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.libTrail .plain {
+  color: var(--green);
+  padding: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.libTrail span {
+  color: var(--muted);
+}
+.libTools,
+.libFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.libTools {
+  margin-bottom: 12px;
+}
+.libSearch {
+  position: relative;
+  flex: 1 1 205px;
+}
+.libSearch svg {
+  position: absolute;
+  top: 9px;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.libSearch input[type="search"] {
+  width: 100%;
+  padding-left: 33px;
+}
+.libTable {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--lib-paper);
+  overflow: hidden;
+}
+.libRows {
+  overflow: auto;
+  max-height: 60dvh;
+  scroll-padding-top: 40px;
+}
+.libRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 89px 102px minmax(86px, 12%) 132px 102px;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 3px 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.libRow + .libRow {
+  border-top: 1px solid var(--edge);
+}
+.libRow:not(.libHeader):hover,
+.libRow:focus-within,
+.libRow.justAdded {
+  background: var(--lib-hover);
+}
+.libHeader {
+  min-height: 38px;
+  background: var(--lib-header);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: 12px;
+  font-weight: 600;
+}
+.libIdentity,
+.libOpen,
+.libPath {
+  min-width: 0;
+}
+.libOpen,
+.libOpen.previewEntry {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  text-align: left;
+  background: none;
+  border: 0;
+  width: 100%;
+  padding: 5px 0;
+  margin: 0;
+  font-weight: 500;
+  color: #203631;
+  font-size: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  .libOpen,
+  .libOpen.previewEntry {
+    color: #dfebe5;
+  }
+}
+.libOpen:hover .libName,
+.libPath:hover,
+.libActions button:hover {
+  text-decoration: underline;
+}
+.libName,
+.libPath,
+.libAuthor,
+.libKind,
+.libOpen.previewEntry .libName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.libPath {
+  display: block;
+  max-width: 100%;
+  color: var(--green);
+  padding: 0 0 4px 39px;
+  font-size: 12px;
+}
+.libKind {
+  font-size: 12px;
+  font-weight: 600;
+}
+.libSize,
+.libFoot {
+  font-variant-numeric: tabular-nums;
+}
+.directory .libOpen {
+  font-weight: 650;
+}
+.directory .libKind {
+  color: var(--lib-folder);
+}
+.libActions {
+  justify-self: end;
+  display: flex;
+  gap: 6px;
+}
+.libActions button {
+  padding: 5px;
+  font-size: 13px;
+  color: var(--green);
+}
+.libFoot {
+  padding: 10px 16px;
+  border-top: 1px solid var(--edge);
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+}
+.libFoot input {
+  width: 64px;
+  text-align: center;
+}
+.libFoot .row {
+  gap: 5px;
+}
+.fileIcon,
+.linkItem svg.fileIcon {
+  width: 28px;
+  height: 26px;
+  flex: none;
+  fill: none;
+  color: var(--lib-file);
+  vertical-align: middle;
+}
+.fileIcon.sheet,
+.fileIcon.code {
+  color: var(--green);
+}
+.fileIcon.image,
+.fileIcon.video,
+.fileIcon.audio {
+  color: var(--lib-media);
+}
+.fileIcon.zip {
+  color: var(--lib-folder);
+}
+.fileIcon.pdf {
+  color: var(--lib-pdf);
+}
+.linkItem svg.fileIcon,
+.choices svg.fileIcon {
+  width: 19px;
+  height: 18px;
+  margin-right: 5px;
+}
+.folderPreview .libRow {
+  grid-template-columns: minmax(0, 1fr) 64px 70px;
+  padding: 4px 10px;
+}
+.folderPreview .libSize {
+  text-align: right;
+}
+.folderPreview .libRows {
+  max-height: 55dvh;
+}
+@media (min-width: 841px) {
+  body:has(.libraryPage) {
+    height: 100dvh;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  body:has(.libraryPage) aside,
+  main:has(.libraryPage) {
+    min-height: 0;
+    overflow: auto;
+  }
+  main:has(.libraryPage),
+  #page.libraryPage,
+  #browserFiles {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  #page.libraryPage,
+  #browserFiles {
+    flex: 1;
+  }
+  main:has(.libraryPage) header {
+    padding: 12px 24px;
+  }
+  #browserFiles .libTable {
+    display: flex;
+    flex-direction: column;
+    min-height: 160px;
+  }
+  #browserFiles .libRows {
+    max-height: none;
+    min-height: 0;
+  }
+}
+@media (max-width: 1120px) {
+  .libAuthor {
+    display: none;
+  }
+  .libRow {
+    grid-template-columns: minmax(0, 1fr) 66px 80px 110px 100px;
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 960px) {
+  .libRow time {
+    display: none;
+  }
+  .libRow {
+    grid-template-columns: minmax(0, 1fr) 64px 74px 100px;
+  }
+}
+@media (max-width: 620px) {
+  #page.libraryPage {
+    padding: 12px;
+  }
+  .libTools {
+    gap: 6px;
+  }
+  .libSearch {
+    flex-basis: 100%;
+  }
+  .libTools select {
+    padding-inline: 4px;
+    flex: 1;
+  }
+  .libRow:not(.libHeader),
+  .folderPreview .libRow {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 10px;
+    padding: 5px 10px;
+  }
+  .libHeader {
+    display: none;
+  }
+  .libIdentity {
+    grid-column: 1/3;
+    grid-row: 1;
+  }
+  .libKind {
+    grid-row: 2;
+    margin-left: 39px;
+  }
+  .libSize {
+    grid-row: 2;
+    justify-self: start;
+    font-size: 12px;
+  }
+  .libActions {
+    grid-row: 1/3;
+    gap: 2px;
+  }
+  .libActions button {
+    padding-inline: 3px;
+  }
+  .libFoot {
+    padding: 8px;
+  }
+  .libName,
+  .libOpen.previewEntry .libName {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}

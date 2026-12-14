@@ -24,6 +24,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/delivery.js": ("delivery.js", "text/javascript"),
         "/discussion.js": ("discussion.js", "text/javascript"),
         "/discussion.css": ("discussion.css", "text/css"),
+        "/library.js": ("library.js", "text/javascript"),
+        "/library.css": ("library.css", "text/css"),
         "/planner.js": ("planner.js", "text/javascript"),
         "/collaboration.js": ("collaboration.js", "text/javascript"),
         "/preview.js": ("preview.js", "text/javascript"),

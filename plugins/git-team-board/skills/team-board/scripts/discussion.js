@@ -165,7 +165,13 @@ function populateResources() {
     q = search.value.trim().toLowerCase();
   const options = [opt("", t("关联资料"), selected)];
   if (selected && resource(selected))
-    options.push(opt(selected, pathLabel(resource(selected)), selected));
+    options.push(
+      opt(
+        selected,
+        fileLabel(resource(selected)) + " · " + pathLabel(resource(selected)),
+        selected,
+      ),
+    );
   let total = 0;
   for (const item of data.library) {
     if (item.project !== workspace.card.project) continue;
@@ -175,7 +181,9 @@ function populateResources() {
       item.id !== selected &&
       (!q || item.id.includes(q) || pathLabel(item).toLowerCase().includes(q))
     )
-      options.push(opt(item.id, pathLabel(item), selected));
+      options.push(
+        opt(item.id, fileLabel(item) + " · " + pathLabel(item), selected),
+      );
   }
   search.hidden = !!workspace.edit || total <= 100;
   field.innerHTML = options.join("");
@@ -287,7 +295,7 @@ function fileLinks(ids) {
     .map((id) => {
       const r = resource(id);
       return r
-        ? btn("preview", icon("project") + esc(pathLabel(r)), id, "linkItem")
+        ? btn("preview", fileIcon(r) + esc(pathLabel(r)), id, "linkItem")
         : "";
     })
     .join("");

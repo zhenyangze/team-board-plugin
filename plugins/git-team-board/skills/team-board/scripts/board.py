@@ -275,6 +275,24 @@ def snapshot(include_archive=False, compact=False) -> dict:
     if compact:
         view = {
             **view,
+            # Keep storage hashes and event metadata out of browser snapshots.
+            "library": [
+                {
+                    k: e[k]
+                    for k in (
+                        "id",
+                        "project",
+                        "folder",
+                        "kind",
+                        "name",
+                        "author",
+                        "at",
+                        "size",
+                    )
+                    if k in e
+                }
+                for e in view["library"]
+            ],
             "inbox": [
                 {**e, "note": e["note"][:200], "truncated": len(e["note"]) > 200}
                 for e in view["inbox"]
