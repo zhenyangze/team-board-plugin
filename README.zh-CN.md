@@ -205,6 +205,25 @@ team-board change TID --expected HEAD_ID --note "补充缺失截图" --file ./�
 
 创建后检查 `synced`、`attachments` 和 `files`，再与任务的关联资料核对。给已有任务补附件时，从 `context` 读取每个 `task.heads[].id`，分别传入 `--expected`。使用 `change` 时省略 `--resource` 可保留已有链接。
 
+### 多次更新原型和下载 ZIP
+
+照常给同一任务追加文件，每次上传自动分成一版。HTML 引用了 CSS、图片或脚本时，用「附加文件夹」一次选好完整原型，先排除私密文件。每版只包含本次提交的文件，缺少的文件不会从上一版补入。
+
+- 任务创建者或项目管理员可点「设为定稿」。负责人点「确认采用」，记录实际用于开发的版本。这两步可选，普通附件照常上传下载。
+- 「下载 ZIP」下载面板标出的版本。有定稿时优先显示定稿。新上传不会自动切换开发版本。点击「查看版本」展开任一版，按文件查看新增、已修改、未变和本次未附。
+- 「关联资料 → 全部下载 ZIP」将各版分别存入 V1、V2 等目录，其他关联文件和可见评论附件放在 `linked/`。仅关联的资料库文件夹不会递归下载。旧上传按已有记录分组，无法找回当时没有保存的子目录。
+
+```sh
+team-board change TID --expected HEAD_ID --note "确认后付款" --file-root ./demo --file ./demo/index.html --file ./demo/css/main.css
+team-board context TID
+team-board baseline TID BATCH_ID --expected HEAD_ID
+team-board adopt TID BATCH_ID --expected HEAD_ID
+team-board bundle TID --batch baseline --output approved.zip
+team-board bundle TID --output all.zip
+```
+
+每次写入前读取最新上下文，用 `batches[].id` 替换 BATCH_ID，为每个 `task.heads[].id` 传一次 `--expected`。定稿和采用由各自的账号操作。`--batch` 也可指定版本编号或 `latest`。输出路径必须尚不存在。网页预览继续禁用脚本和外部资源。
+
 ### 换电脑后找回任务文件
 
 无需把本机文件拖进会话。可以直接说 **「把订单导入问题分配给小林，附上项目里的 `docs/订单规范.pdf` 和 `~/Downloads/样例.csv`。」** Skill 会定位你指定的任务资料。命令行使用 `--file` 逐个指定文件，相对路径按当前命令执行目录解析。仅把路径写在描述里不会自动读取或上传。
@@ -384,6 +403,8 @@ team-board report PID --csv > team-report.csv
 在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`、`python3 -B tests/density_smoke.py` 和 `python3 -B tests/library_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
 侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
 跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
+
+原型交接测试运行 `python3 -B tests/prototype_smoke.py`，覆盖连续上传、版本定稿、研发采用、文件夹路径和 ZIP 下载。
 
 讨论与子任务测试运行 `python3 -B tests/discussion_smoke.py`，验证跨成员实时刷新、收件箱定位、评论编辑与撤回、草稿保护、子任务折叠、权限和移动端。
 

@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.13.0 — 2026-12-14
+
+- Collapse long attachment lists and compare uploads by relative path. Download one version or all task files as a ZIP in the browser or CLI.
+- Keep product approval and developer adoption separate. Highlight new uploads without silently changing the version in use. Include version IDs and exact ZIP commands in copied context.
+- Preserve relative asset paths with Add folder or `--file-root`. Historical task uploads are grouped on read.
+
 ## 1.12.0 — 2026-12-14
 
 - Browse typed file icons and folder counts in a compact library. Search across folders, filter by type, sort, jump to pages and return to prior results. Linked folder previews also page through 50 entries at a time.

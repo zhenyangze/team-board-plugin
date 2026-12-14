@@ -109,6 +109,23 @@ Task creation, library uploads, resource links and notifications share a single 
 
 Check `synced` and compare `attachments` and `files` in the result with the task's resources. To add missing files to an existing task, use one `--expected` per current `task.heads[].id` from `context`. Leave out `--resource` on `change` to retain existing links.
 
+### Update a prototype and download ZIP files
+
+Upload to the same task as usual. Each upload makes one batch with only those files. For HTML with relative assets, use **Add folder** to submit a complete, reviewed set. Exclude private content first.
+
+The task creator or an administrator can select **Approve**. The assignee can then select **Adopt**. Both actions are optional. A new upload leaves both choices in place. **Download ZIP** saves the displayed version, preferring the approved batch. **Versions** compares files with the previous upload. **Linked resources → Download all as ZIP** separates batches into V1, V2 and so on. Other linked files and visible comment attachments go under `linked/`. Linked library folders are not expanded. Legacy uploads retain only paths originally recorded.
+
+```sh
+team-board change TID --expected HEAD_ID --note "Confirm before paying" --file-root ./demo --file ./demo/index.html --file ./demo/css/main.css
+team-board context TID
+team-board baseline TID BATCH_ID --expected HEAD_ID
+team-board adopt TID BATCH_ID --expected HEAD_ID
+team-board bundle TID --batch baseline --output approved.zip
+team-board bundle TID --output all.zip
+```
+
+Read context again before each write. Use `batches[].id` for BATCH_ID and repeat `--expected` for every current `task.heads[].id`. Use separate accounts for approval and adoption as appropriate. The ZIP selector also accepts a batch ID or `latest`. Choose a new output file. Browser previews still disable scripts and external resources.
+
 ### Use files from another computer
 
 You can also say **“Assign the import issue to Lin and include `docs/order-spec.pdf` and `~/Downloads/sample.csv`.”** The skill resolves the inputs you identify, even if you did not drag them into chat. In a terminal, pass each file with `--file`. Text in a task description alone never triggers a file upload. Relative CLI paths start in the directory where you run the command.
@@ -429,6 +446,7 @@ python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py
 python3 -B tests/collaboration_smoke.py
+python3 -B tests/prototype_smoke.py
 python3 -B tests/discussion_smoke.py
 python3 -B tests/update_smoke.py
 ```
