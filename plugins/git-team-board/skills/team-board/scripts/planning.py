@@ -52,6 +52,8 @@ def signature(head: dict) -> tuple:
         head["parent"],
         tuple(head["depends_on"]),
         tuple(head["resources"]),
+        head.get("baseline", ""),
+        head.get("adopted", ""),
     )
 
 

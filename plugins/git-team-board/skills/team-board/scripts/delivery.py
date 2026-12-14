@@ -10,6 +10,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import bundles
 import library
 import settings
 import workflow
@@ -66,6 +67,10 @@ def local_bytes(path: Path, limit: int) -> bytes:
 def capture_inputs(fields: dict, folder: Path) -> dict:
     """Freeze CLI task inputs before waiting for the board lock or a remote pull."""
     copies = []
+    root = fields.get("file_root")
+    relative = []
+    if root:
+        root = root.expanduser().resolve()
     paths = {}
     for index, supplied in enumerate(fields["files"]):
         path = supplied.expanduser() if str(supplied).startswith("~/") else supplied
@@ -81,6 +86,12 @@ def capture_inputs(fields: dict, folder: Path) -> dict:
         copy.parent.mkdir()
         copy.write_bytes(content)
         copies.append(copy)
+        if root:
+            if not path.resolve().is_relative_to(root):
+                raise ValueError("文件不在指定目录中")
+            relative.append(
+                bundles.path_for(path.resolve().relative_to(root).as_posix())
+            )
         # Only substitute paths explicitly bound via --file. Never open paths from prose.
         aliases = {path.absolute(), path.resolve()}
         # macOS reports a physical cwd under /private for /tmp and /var.
@@ -98,6 +109,8 @@ def capture_inputs(fields: dict, folder: Path) -> dict:
     refs = "|".join(re.escape(x) for x in sorted(paths, key=len, reverse=True))
     match = re.compile(r"(?<![A-Za-z0-9_./])(?:" + refs + r")(?![A-Za-z0-9_/-]|\.\w)")
     result = dict(fields, files=copies)
+    if relative:
+        result["relative_paths"] = relative
     for key in ("title", "note"):
         if key in fields:
             result[key] = match.sub(lambda m: paths[m[0]], fields[key])
@@ -232,7 +245,7 @@ def attach(event, fields, view, project, operation, git, check) -> list:
     return uploads
 
 
-def upload_files(event, sources, view, project, git, check) -> list:
+def upload_files(event, sources, view, project, git, check, paths=None) -> list:
     """Stage task inputs and deliverables without persisting client paths."""
     if not isinstance(sources, list):
         raise ValueError("无效的附件")
@@ -244,9 +257,10 @@ def upload_files(event, sources, view, project, git, check) -> list:
         if r["project"] == project and not r["folder"]
     }
     uploads = []
-    for source in sources:
+    for i, source in enumerate(sources):
         if isinstance(source, Path):
             name = source.name
+            path = paths[i] if paths else name
             content = local_bytes(source, library.LIMIT)
         elif (
             isinstance(source, dict)
@@ -254,15 +268,21 @@ def upload_files(event, sources, view, project, git, check) -> list:
             and isinstance(source.get("content"), str)
         ):
             name = source["name"].strip()
+            path = source.get("relative") or name
             content = base64.b64decode(source["content"], validate=True)
         else:
             raise ValueError("无效的附件")
         check_name(name)
+        if path != name:
+            if not bundles.path_for(path).endswith("/" + name):
+                raise ValueError("附件路径无效")
+            for component in path.split("/")[:-1]:
+                check_name(component)
         if len(content) > library.LIMIT:
             raise ValueError("单文件上限为 20 MiB")
         check_content(content)
         upload = {k: event[k] for k in ("seq", "at", "author", "version", "by")}
-        upload.update(id=secrets.token_hex(8), kind="upload")
+        upload.update(id=secrets.token_hex(8), kind="upload", source_path=path)
         if name in names:
             name = upload["id"][:8] + "-" + name[-191:]
         names.add(name)
@@ -283,9 +303,13 @@ def context(view: dict, tid: str, detail: dict) -> dict:
     for post in detail["comments"]:
         linked.update(post["attachments"])
     for record in history:
-        linked.update(record.get("delivery", {}).get("attachments", []))
+        linked.update(bundles.attachments(record))
     resources = [
-        {k: r[k] for k in ("id", "name", "kind", "size", "folder", "sha256") if k in r}
+        {
+            k: r[k]
+            for k in ("id", "name", "kind", "size", "folder", "sha256", "source_path")
+            if k in r
+        }
         for r in view["library"]
         if r["id"] in linked and r["project"] == project["id"]
     ]
@@ -310,6 +334,7 @@ def context(view: dict, tid: str, detail: dict) -> dict:
         description=history[0]["note"],
         related=related,
         resources=resources,
+        batches=bundles.batches(history, resources),
         missing_resources=missing,
         **detail,
     )

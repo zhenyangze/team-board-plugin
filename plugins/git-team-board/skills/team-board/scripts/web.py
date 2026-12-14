@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import date
 import secrets
 import languages
@@ -21,6 +22,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
     files = {
         "/": ("index.html", "text/html"),
         "/en.json": ("en.json", "application/json"),
+        "/bundles.js": ("bundles.js", "text/javascript"),
         "/delivery.js": ("delivery.js", "text/javascript"),
         "/discussion.js": ("discussion.js", "text/javascript"),
         "/discussion.css": ("discussion.css", "text/css"),
@@ -97,6 +99,19 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     return
                 if kind == "sync":
                     updater.schedule()
+                if kind == "bundle":
+                    with lock:
+                        stream = action(kind, payload)
+                    with stream:
+                        size = stream.seek(0, 2)
+                        stream.seek(0)
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/zip")
+                        self.send_header("Content-Length", str(size))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        shutil.copyfileobj(stream, self.wfile)
+                    return
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
                     if kind in ("report", "preview", "density", "brief"):

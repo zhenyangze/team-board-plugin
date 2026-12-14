@@ -96,7 +96,44 @@ def prompt(ctx: dict, lang: str) -> str:
     )
     field(say("截止日期", "Due"), card["due"])
     field(say("负责人", "Assignee"), card["owner"] or label("待认领"))
-    field(label("任务描述"), ctx["description"], 2800)
+    batches = ctx.get("batches", [])
+    chosen = []
+    if batches:
+        events = {e["id"]: e for e in ctx["history"]}
+        by_id = {b["id"]: b for b in batches}
+        for name, key in [
+            (say("产品定稿", "Approved"), card.get("baseline")),
+            (say("研发已采用", "In development"), card.get("adopted")),
+            (say("最新上传", "Latest upload"), batches[-1]["id"]),
+        ]:
+            if key in by_id:
+                batch = by_id[key]
+                field(name, f"V{batch['number']} #{key} · " + events[key]["note"], 900)
+                if key not in chosen:
+                    chosen.append(key)
+                    lines.append(
+                        f"team-board bundle {tid} --batch {key} --output {key}.zip"
+                    )
+        if card.get("baseline") and card.get("adopted") != card["baseline"]:
+            lines.append(
+                say(
+                    "定稿待负责人确认采用。",
+                    "Adoption of the approved batch is pending.",
+                )
+            )
+        if len(batches) > 1 and batches[-1]["id"] != card.get("baseline"):
+            lines.append(
+                say(
+                    "最新上传未定稿，请核对开发版本。",
+                    "Latest upload is unapproved. Check the development version.",
+                )
+            )
+    original = len(batches) > 1 or card.get("baseline")
+    field(
+        say("初始描述", "Original description") if original else label("任务描述"),
+        ctx["description"],
+        2800,
+    )
     related = {r["id"]: r for r in ctx["related"]}
     for key, role in (
         ("parent", "父任务"),
@@ -166,8 +203,15 @@ def prompt(ctx: dict, lang: str) -> str:
         lines.append("team-board download RID --output PATH")
         if any(r["kind"] == "mkdir" for r in ctx["resources"]):
             lines.append(f"team-board library {project['id']} --folder RID")
-        shortened |= len(ctx["resources"]) > 24
-        for r in ctx["resources"][:24]:
+        grouped = {item["id"] for b in batches for item in b["files"]}
+        for key in chosen:
+            batch = by_id[key]
+            shortened |= len(batch["files"]) > 24
+            for item in batch["files"][:24]:
+                field(f"V{batch['number']}", f"#{item['id']} {item['path']}", 260)
+        others = [r for r in ctx["resources"] if r["id"] not in grouped]
+        shortened |= len(others) > 24 or len(chosen) < len(batches)
+        for r in others[:24]:
             field(
                 label("文件夹" if r["kind"] == "mkdir" else "文件"),
                 f"#{r['id']} {r['name']}",

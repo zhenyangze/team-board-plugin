@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import brief
+import bundles
+import shutil
 import collaboration
 import discussion
 import delivery
@@ -126,11 +128,14 @@ def make_card(history: list, project: dict) -> dict:
         "任务缺少创建记录",
     )
     heads, states = {}, {}
+    latest_batch = ""
     for e in history:
         check(e)
         require(e.get("task", e["id"]) == first["id"], "错误的任务编号")
         if e["kind"] == "note":
             continue
+        if bundles.attachments(e):
+            latest_batch = e["id"]
         if e["kind"] != "create":
             require(
                 e["kind"] in ("change", "archive", "restore")
@@ -146,6 +151,10 @@ def make_card(history: list, project: dict) -> dict:
         heads[e["id"]] = {k: e[k] for k in ("id", "author", "owner", "stage", "kind")}
         inherited = states[e["parents"][-1]] if e.get("parents") else None
         states[e["id"]] = planning.fields(e, inherited)
+        states[e["id"]].update(
+            owner=e["owner"],
+            **bundles.fold(e, [states[k] for k in e.get("parents", [])]),
+        )
         heads[e["id"]].update(states[e["id"]])
     conflict = len({planning.signature(h) for h in heads.values()}) > 1
     current = list(heads.values())[-1]
@@ -168,6 +177,8 @@ def make_card(history: list, project: dict) -> dict:
         handoff=collaboration.handoff(history, current),
         stage=current["stage"],
         **planning.fields(current),
+        latest_batch=latest_batch,
+        **{k: current[k] for k in ("baseline", "adopted") if k in current},
         count=sum(not e.get("discussion") for e in history),
         comment_count=sum(not entry["withdrawn"] for entry in posts.values()),
         latest=dict(at=last["at"], note=last["note"][:160]),
@@ -199,6 +210,8 @@ def inbox_state(records: list) -> list:
             require(identity() in event["to"], "消息收件人不匹配")
             if event.get("discussion"):
                 event = dict(event, note="", attachments=[])
+            if not event.get("discussion") and bundles.attachments(event):
+                event = dict(event, attachment_count=len(bundles.attachments(event)))
             if event.get("delivery"):
                 event = {k: v for k, v in event.items() if k != "delivery"}
             result.append(event)
@@ -350,6 +363,15 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
+    if operation in bundles.DECISIONS:
+        kind = "change"
+        label = "设为定稿" if operation == "baseline" else "确认采用"
+        fields = dict(
+            task=fields["task"],
+            batch=fields["batch"],
+            expected=fields["expected"],
+            note=languages.translate(label, LANG),
+        )
     uploads = []
     if kind in delivery.WRITES:
         kind = "change"
@@ -523,6 +545,8 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
             previous = history_for(head, task["id"])
+            if operation in bundles.DECISIONS:
+                bundles.decide(operation, fields, task, project, me, previous, event)
 
             require(bool(task["archived"]) == (kind == "restore"), "请先恢复归档任务")
             if operation in discussion.WRITES:
@@ -637,7 +661,13 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                 require("delivery" not in fields, "无效的附件")
                 delivery.check_content(event["note"].encode())
                 uploads = delivery.upload_files(
-                    event, fields["files"], view, project["id"], git, check
+                    event,
+                    fields["files"],
+                    view,
+                    project["id"],
+                    git,
+                    check,
+                    fields.get("relative_paths"),
                 )
                 event["attachments"] = [item["id"] for item in uploads]
                 if "delivery" in event:
@@ -875,7 +905,15 @@ def dispatch(kind: str, fields: dict) -> dict:
         if cached:
             fields = dict(fields, expected=[h["id"] for h in cached["heads"]])
     if (
-        kind in ("claim", "accept", "archive", *delivery.WRITES, *discussion.WRITES)
+        kind
+        in (
+            "claim",
+            "accept",
+            "archive",
+            *bundles.DECISIONS,
+            *delivery.WRITES,
+            *discussion.WRITES,
+        )
         or ("expected" in fields and kind in ("change", "restore"))
         or (kind == "create" and fields.get("owner"))
         or (kind in ("create", "change") and fields.get("files"))
@@ -884,7 +922,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         try:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            if kind in ("claim", "accept", "progress"):
+            if kind in ("claim", "accept", "progress", *bundles.DECISIONS):
                 raise ValueError("无法核对最新负责人，请联网后重试") from None
         head = ref(LOCAL)
     if "revision" in fields and kind not in (
@@ -920,11 +958,15 @@ def dispatch(kind: str, fields: dict) -> dict:
             size=len(content),
             **preview.render(item["name"], content),
         )
+    if kind == "bundle":
+        ctx, view = task_context(head, fields["task"])
+        return bundles.archive(ctx, view["library"], fields.get("batch", "all"), git)
     if kind == "brief":
         ctx, _ = task_context(head, fields["task"])
         return dict(text=brief.prompt(ctx, fields.get("lang", LANG)))
     if kind == "detail":
-        return discussion.detail(history_for(head, fields["task"]))
+        ctx, _ = task_context(head, fields["task"])
+        return {k: ctx[k] for k in ("history", "comments", "batches")}
     if kind == "mail":
         return {
             "body": next(
@@ -944,6 +986,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            *bundles.DECISIONS,
             *delivery.WRITES,
             *discussion.WRITES,
             "accept",
@@ -1166,6 +1209,7 @@ def main() -> None:
             cmd.add_argument("task")
         if name in ("create", "change"):
             cmd.add_argument("--owner")
+            cmd.add_argument("--file-root", type=Path, help="保留所选附件的相对目录")
             cmd.add_argument(
                 "--file",
                 dest="files",
@@ -1207,6 +1251,23 @@ def main() -> None:
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
             cmd.add_argument("--note", required=name != "create")
+    for op in bundles.DECISIONS:
+        cmd = commands.add_parser(op)
+        cmd.add_argument("task")
+        cmd.add_argument("batch", help="附件版本编号")
+        cmd.add_argument(
+            "--expected",
+            action="append",
+            required=True,
+            help="核对任务状态版本，可重复",
+        )
+    cmd = commands.add_parser("bundle")
+    cmd.add_argument("task")
+    cmd.add_argument(
+        "--batch", default="all", help="附件版本编号或 all / latest / baseline"
+    )
+    cmd.add_argument("--output", required=True, type=Path)
+    cmd.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     delivery.arguments(commands)
     languages.describe(parser, commands, LANG)
     args = parser.parse_args()
@@ -1240,6 +1301,7 @@ def main() -> None:
         serve(snapshot, action, open_browser=args.command == "ui")
         return
     read_commands = (
+        "bundle",
         "context",
         "comments",
         "tree",
@@ -1327,6 +1389,16 @@ def main() -> None:
             return
     elif args.command == "preview":
         result = action("preview", {"resource": args.resource})
+    elif args.command == "bundle":
+        with action("bundle", dict(task=args.task, batch=args.batch)) as stream:
+            with args.output.open("xb") as target:
+                try:
+                    shutil.copyfileobj(stream, target)
+                    target.flush()
+                except OSError:
+                    args.output.unlink(missing_ok=True)
+                    raise
+                result = dict(path=str(args.output), size=target.tell())
     elif args.command == "download":
         content = action("download", {"resource": args.resource})
         with args.output.open("xb") as f:

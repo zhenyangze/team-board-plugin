@@ -57,6 +57,9 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "bundle": "下载附件 ZIP",
+    "baseline": "设为定稿",
+    "adopt": "确认采用",
     "update": "从 GitHub 更新本机插件",
     "progress": "记录任务进度或提交验收",
     "context":"读取任务交付上下文",

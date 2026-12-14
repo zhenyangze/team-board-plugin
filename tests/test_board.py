@@ -383,6 +383,57 @@ class BoardTest(unittest.TestCase):
             started["id"],
         )
 
+    def test_approved_batch_is_stable_until_explicit_adoption(self):
+        import zipfile
+
+        root = self.root / "proto"
+        assets = root / "styles"
+        assets.mkdir(parents=True)
+        html, css = root / "index.html", assets / "app.css"
+        html.write_text('<link rel="stylesheet" href="styles/app.css">')
+        css.write_text("body{color:red}")
+        args = ["--file", html, "--file", css, "--file-root", root]
+        tid = self.call(
+            "a", "create", self.project, "原型", "--owner", "b@team.test", *args
+        )["id"]
+        self.call("b", "baseline", tid, tid, "--expected", tid, fail=True)
+        approved = self.call("a", "baseline", tid, tid, "--expected", tid)["id"]
+        self.call("a", "adopt", tid, tid, "--expected", approved, fail=True)
+        adopted = self.call("b", "adopt", tid, tid, "--expected", approved)["id"]
+        css.write_text("body{color:green}")
+        newer = self.call(
+            "a", "change", tid, "--expected", adopted, "--note", "新稿", *args
+        )["id"]
+        ctx = self.call("b", "context", tid)
+        self.assertEqual(ctx["task"]["baseline"], tid)
+        self.assertEqual(ctx["task"]["adopted"], tid)
+        self.assertEqual(
+            [f["change"] for f in ctx["batches"][-1]["files"]], ["same", "changed"]
+        )
+        self.call("b", "adopt", tid, newer, "--expected", newer, fail=True)
+        self.call("a", "baseline", tid, newer, "--expected", adopted, fail=True)
+        for selector, names in [
+            ("baseline", {"styles/app.css": "red"}),
+            (newer, {"styles/app.css": "green"}),
+            ("all", {"V1/styles/app.css": "red", "V2/styles/app.css": "green"}),
+        ]:
+            target = self.root / (selector + ".zip")
+            cmd = ["bundle", tid, "--batch", selector, "--output", target]
+            self.call("b", *cmd)
+            self.call("b", *cmd, fail=True)
+            with zipfile.ZipFile(target) as z:
+                self.assertEqual(len(z.namelist()), len(names) * 2)
+                for path, color in names.items():
+                    self.assertIn(color, z.read(path).decode())
+        changed = self.call("a", "baseline", tid, newer, "--expected", newer)["id"]
+        self.assertEqual(self.call("b", "context", tid)["task"]["adopted"], tid)
+        self.call("b", "adopt", tid, newer, "--expected", changed)
+        result = self.call("a", "context", tid)
+        self.assertEqual(result["task"]["adopted"], newer)
+        self.assertEqual(len(result["batches"]), 2)
+        self.call("a", "change", tid, "--owner", "a@team.test", "--note", "重新指派")
+        self.assertFalse(self.call("a", "context", tid)["task"].get("adopted"))
+
     def test_portable_agent_prompt(self):
         folder = self.call("a", "mkdir", self.project, "接口说明")["id"]
         child = self.call(
