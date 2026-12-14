@@ -19,6 +19,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
     files = {
         "/": ("index.html", "text/html"),
         "/en.json": ("en.json", "application/json"),
+        "/delivery.js": ("delivery.js", "text/javascript"),
         "/discussion.js": ("discussion.js", "text/javascript"),
         "/discussion.css": ("discussion.css", "text/css"),
         "/planner.js": ("planner.js", "text/javascript"),
@@ -69,7 +70,10 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     return self.send_error(413)
                 payload = json.loads(self.rfile.read(size))
                 kind = payload["kind"]
-                if kind not in ("upload", "comment") and size > 500000:
+                if (
+                    kind not in ("upload", "comment", "change", "claim")
+                    and size > 500000
+                ):
                     return self.send_error(413)
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}

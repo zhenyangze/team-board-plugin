@@ -179,6 +179,8 @@ async function api(kind, fields = {}) {
         ...fields,
       }),
     });
+    if (response.status === 413)
+      throw Error(ui("交付内容过大，请减少附件或说明。"));
     if (response.status === 403) throw Error(ui("请从 Codex 重新打开看板"));
     const result = await response.json();
     if (result.error) throw Error(result.error);
@@ -496,6 +498,7 @@ function taskForm(id, records) {
     title +
       `<label>${ui("进度阶段")}<select name="stage">${p.stages.map((s) => opt(s, stageLabel(p, s), t.stage)).join("")}</select></label>` +
       (canEdit ? owner(t.owner) + planForm(t) : "") +
+      deliveryForm() +
       note(ui("交接上下文")) +
       notify() +
       info,
@@ -504,6 +507,7 @@ function taskForm(id, records) {
     archive + '<button value="note">' + ui("仅追加上下文") + "</button>",
   );
   setupPickers(p, t);
+  initDelivery();
 }
 $("form").onsubmit = (e) => {
   e.preventDefault();
@@ -552,6 +556,11 @@ $("form").onsubmit = (e) => {
     const value = JSON.parse(box.dataset.value);
     fields[box.dataset.picker] =
       box.dataset.picker === "parent" ? value[0] || "" : value;
+  }
+  const evidence = $("#deliveryPanel") ? draftDelivery() : null;
+  if (evidence && kind !== "change") {
+    $("#error").textContent = ui("交付内容需随任务更新一起提交。");
+    return;
   }
   if (fields.task) {
     const t = workspace?.card || task(fields.task);
@@ -607,7 +616,9 @@ $("form").onsubmit = (e) => {
     !task(fields.task)?.owner &&
     fields.owner === data.me &&
     !task(fields.task)?.conflict;
-  api(claim ? "claim" : kind, fields);
+  const action = claim ? "claim" : kind;
+  if (evidence) return submitDelivery(action, fields, evidence);
+  api(action, fields);
 };
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-op]");

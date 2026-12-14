@@ -338,3 +338,49 @@
   max-width: 150px;
   font-size: 13px;
 }
+#deliveryPanel {
+  border: 1px solid var(--edge);
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--tint);
+  overflow-wrap: anywhere;
+}
+#deliveryPanel summary,
+.deliveryEvidence strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+#deliveryPanel textarea {
+  min-height: 60px;
+}
+#deliveryPanel[open] summary {
+  margin-bottom: 8px;
+}
+#deliveryNames {
+  color: var(--muted);
+  font-size: 13px;
+}
+.deliveryEvidence {
+  border-left: 3px solid var(--edge);
+  padding: 2px 12px;
+  margin: 10px 0;
+  background: var(--paper);
+  border-radius: 6px;
+}
+.deliveryEvidence strong {
+  display: block;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.deliveryEvidence pre {
+  white-space: pre-wrap;
+}
+.deliveryEvidence code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.deliveryEvidence .linkItem {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

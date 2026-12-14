@@ -1,0 +1,107 @@
+// Delivery evidence belongs to the same form and Git commit as the state change.
+const evidenceLabels = {
+  context: "交付说明",
+  decisions: "关键决策",
+  verification: "验证结果",
+  remaining: "遗留问题",
+  next_steps: "下一步",
+};
+function deliveryForm() {
+  return `<details id="deliveryPanel">
+    <summary>${ui("交付成果与附件")}<span id="deliveryCount"></span></summary>
+    <small>${ui("随任务更新一起提交。仅选择允许团队查看的文件。")}</small>
+    <label>${ui("交付附件")}<input id="deliveryFiles" type="file" multiple></label>
+    <div id="deliveryNames"></div>
+    <small>${ui("网页每次合计最多 20 MiB，更多文件可用命令行分项指定。")}</small>
+    ${Object.entries(evidenceLabels)
+      .map(
+        ([key, label]) =>
+          `<label>${ui(label)}<textarea data-evidence="${key}" maxlength="30000" rows="2"></textarea></label>`,
+      )
+      .join("")}
+    <label>${ui("代码提交编号")}<input id="deliveryCommits" placeholder="abc1234, def5678" autocomplete="off"></label>
+  </details>`;
+}
+function initDelivery() {
+  const panel = $("#deliveryPanel");
+  if (!panel) return;
+  panel.oninput = () => {
+    const files = Array.from($("#deliveryFiles").files);
+    $("#deliveryNames").textContent = files.map((f) => f.name).join(" · ");
+    $("#deliveryCount").textContent = files.length
+      ? ` · ${files.length} ${ui("附件")}`
+      : "";
+  };
+}
+function draftDelivery() {
+  const delivery = {};
+  for (const field of document.querySelectorAll("[data-evidence]")) {
+    if (field.value.trim())
+      delivery[field.dataset.evidence] = field.value.trim();
+  }
+  const commits = $("#deliveryCommits")
+    .value.split(/[,，\s]+/)
+    .filter(Boolean);
+  if (commits.length) delivery.commits = commits;
+  const files = Array.from($("#deliveryFiles").files);
+  return files.length || Object.keys(delivery).length
+    ? { delivery, files }
+    : null;
+}
+async function submitDelivery(kind, fields, draft) {
+  const { delivery, files } = draft;
+  if (files.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) {
+    $("#error").textContent = ui(
+      "网页每次合计最多 20 MiB，更多文件可用命令行分项指定。",
+    );
+    return;
+  }
+  busy = true;
+  dialog.inert = true;
+  document.body.setAttribute("aria-busy", "true");
+  try {
+    delivery.files = await Promise.all(
+      files.map(
+        (file) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve({
+                name: file.name,
+                content: reader.result.split(",")[1],
+              });
+            reader.onerror = () => reject(Error(ui("文件读取失败")));
+            reader.readAsDataURL(file);
+          }),
+      ),
+    );
+    busy = false;
+    await api(kind, { ...fields, delivery });
+  } catch (e) {
+    $("#error").textContent = e.message;
+  } finally {
+    busy = false;
+    dialog.inert = false;
+    document.body.removeAttribute("aria-busy");
+  }
+}
+function deliveryMarkup(record) {
+  const d = record.delivery;
+  if (!d) return "";
+  const fields = Object.entries(evidenceLabels)
+    .filter(([key]) => d[key])
+    .map(([key, label]) => `<strong>${ui(label)}</strong>${markdown(d[key])}`)
+    .join("");
+  const code = d.commits?.length
+    ? `<strong>${ui("代码提交编号")}</strong>
+    <div>${[d.repository, d.branch].filter(Boolean).map(esc).join(" / ")}</div>
+    ${d.commits.map((hash) => `<code>${esc(hash)}</code>`).join(" ")}
+    ${d.changed_files?.length ? `<details><summary>${ui("变更文件")} · ${d.changed_files.length}${d.files_truncated ? "+" : ""}</summary><pre>${esc(d.changed_files.join("\n"))}</pre></details>` : ""}`
+    : "";
+  const links = d.attachments?.length
+    ? `<strong>${ui("交付附件")}</strong>${fileLinks(d.attachments)}`
+    : "";
+  return fields || code || links
+    ? `<div class="deliveryEvidence">${fields}${code}${links}</div>`
+    : "";
+}

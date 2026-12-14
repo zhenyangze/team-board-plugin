@@ -55,6 +55,16 @@ def check(tmp):
         "--note",
         "**移动端**已完成第一轮回归。请 @lin@example.org 确认验收范围。",
     )
+    deliverable = run(
+        peer,
+        "create",
+        p,
+        "发布验收报告",
+        "--owner",
+        me,
+        "--note",
+        "验证桌面端及移动端交付物",
+    )["id"]
     run(me, "pull")
     proc = subprocess.Popen(
         [*cmd, "serve"], env=env(me), stdout=subprocess.PIPE, text=True
@@ -153,6 +163,46 @@ def check(tmp):
             assert "我来跟进" in page.locator(".post.highlight").inner_text()
             click("#editor [data-op=close]")
             click(f"[data-op=view][data-id='{p}']")
+            page.set_viewport_size({"width": 1380, "height": 895})
+            page.emulate_media(color_scheme="light")
+            delivery_card = f'.card[data-id="{deliverable}"]'
+            click(delivery_card)
+            page.locator("select[name=stage]").select_option(label="已完成")
+            note.fill("验收通过，交付测试记录与发布清单。")
+            click("#deliveryPanel summary")
+            page.locator("[data-evidence=verification]").fill(
+                "桌面端、移动端共 32 项通过"
+            )
+            page.locator("[data-evidence=next_steps]").fill("发布后复查线上状态")
+            page.locator("#deliveryCommits").fill("abc1234")
+            files = page.locator("#deliveryFiles")
+            files.set_input_files(
+                {"name": ".env", "mimeType": "text/plain", "buffer": b"example"}
+            )
+            click("#actions .primary")
+            assert "密钥" in page.locator("#error").inner_text()
+            assert not run(peer, "context", deliverable)["task"]["completed"]
+            files.set_input_files(
+                [
+                    {"name": name, "mimeType": "text/markdown", "buffer": b"# Verified"}
+                    for name in ["测试记录.md", "发布清单.md"]
+                ]
+            )
+            click("#actions .primary")
+            page.locator("#editor").wait_for(state="hidden")
+            assert run(peer, "context", deliverable)["task"]["completed"]
+            click(delivery_card)
+            assert "32 项通过" in page.locator(".deliveryEvidence").inner_text()
+            assert page.locator(".deliveryEvidence .linkItem").count() == 2
+            if os.getenv("SCREENSHOTS"):
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "delivery.png")
+                )
+            page.locator(".deliveryEvidence .linkItem").first.click()
+            page.locator("#fileBody").filter(has_text="Verified").wait_for()
+            click("#closePreview")
+            click("#editor [data-op=close]")
+            page.set_viewport_size({"width": 390, "height": 844})
             run(peer, "role", p, me, "viewer")
             page.locator("#language").select_option("en")
             page.locator("body:not([aria-busy])").wait_for()

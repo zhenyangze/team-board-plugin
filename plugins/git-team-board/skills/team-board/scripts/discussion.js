@@ -59,6 +59,7 @@ async function openComment(id) {
     (post) => post.id === (message.target || id),
   );
   if (index < 0) return;
+  selectTab("comments");
   workspace.limit = Math.max(60, workspace.comments.length - index);
   drawActivity("start");
   mobileTab(true);
@@ -152,6 +153,7 @@ function openWorkspace(card, history, comments) {
     }
   };
   refreshWorkspace({ history, comments }, "open");
+  if (history.at(-1)?.delivery) selectTab("handoffs");
 }
 // Keep the resource picker bounded even for projects with thousands of files.
 function populateResources() {
@@ -349,14 +351,19 @@ function treeMarkup(root) {
 }
 function recordMarkup(e) {
   const p = project(workspace.card.project);
-  const action = e.accepts
-    ? "已确认接手"
-    : operations[e.discussion || e.kind] || "追加上下文";
+  const action =
+    e.delivery?.type === "complete"
+      ? "已交付"
+      : e.delivery?.type === "handoff"
+        ? "转交任务"
+        : e.accepts
+          ? "已确认接手"
+          : operations[e.discussion || e.kind] || "追加上下文";
   const state = e.stage
     ? esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || t("待认领"))
     : "";
   return `<div class="record"><small>${esc(e.author)} · ${esc(e.by)} · ${when(e)}</small>
-    <div>${t(action)} ${state}</div>${workspace.tab === "log" ? "" : `<small>${esc(describePlan(e))}</small>${markdown(e.note)}`}</div>`;
+    <div>${t(action)} ${state}</div>${workspace.tab === "log" ? "" : `<small>${esc(describePlan(e))}</small>${markdown(e.note)}${deliveryMarkup(e)}`}</div>`;
 }
 function selectTab(tab) {
   workspace.tab = tab;
@@ -376,12 +383,14 @@ function drawActivity(mode) {
   const files = [
     ...new Set([
       ...card.resources,
+      ...handoffs.flatMap((e) => e.delivery?.attachments || []),
       ...w.comments.flatMap((c) => c.attachments),
     ]),
   ];
   const counts = {
     comments: w.comments.filter((c) => !c.withdrawn).length,
     tree: card.children.length,
+    handoffs: handoffs.length,
     files: files.length,
   };
   $("#discussionTabs").innerHTML = Object.entries(discussionTabsMap)
