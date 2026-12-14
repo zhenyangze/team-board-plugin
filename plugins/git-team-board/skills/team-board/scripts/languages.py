@@ -48,6 +48,12 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "tree": "查看子任务树",
+    "comments": "查看讨论",
+    "comment": "发表评论",
+    "edit-comment": "编辑评论",
+    "withdraw": "撤回评论",
+    "react": "表情回应",
     "focus": "查看个人工作台",
     "accept": "确认接手",
     "claim": "认领任务",
@@ -122,7 +128,9 @@ def describe(parser, commands, lang):
             sub._optionals.title = "选项"
         for option in sub._actions:
             flag = option.option_strings[0] if option.option_strings else ""
-            if flag in labels:
+            if flag == "--note" and cmd in ("comment", "edit-comment"):
+                option.help = tr("评论正文，支持 Markdown 和 @邮箱")
+            elif flag in labels:
                 option.help = tr(labels[flag])
             elif flag == "-h" and lang == "zh-CN":
                 option.help = "显示帮助并退出"

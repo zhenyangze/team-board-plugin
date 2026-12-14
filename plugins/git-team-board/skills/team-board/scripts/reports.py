@@ -19,6 +19,7 @@ METRICS = (
     "created",
     "updated",
     "notes",
+    "comments",
     "handoffs",
     "accepted",
     "finished",
@@ -52,6 +53,7 @@ def histories(git, head, ids):
                             for k in (
                                 "kind",
                                 "accepts",
+                                "discussion",
                                 "id",
                                 "parents",
                                 "stage",
@@ -108,7 +110,10 @@ def build(git, head, view, fields):
             if e["kind"] == "create":
                 r["created"] += 1
             if e["kind"] == "note":
-                r["accepted" if e.get("accepts") else "notes"] += 1
+                if e.get("discussion") == "comment":
+                    r["comments"] += 1
+                elif not e.get("discussion"):
+                    r["accepted" if e.get("accepts") else "notes"] += 1
             if e["kind"] != "change":
                 continue
             r["updated"] += 1

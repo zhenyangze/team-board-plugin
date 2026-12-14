@@ -42,6 +42,101 @@ class BoardTest(unittest.TestCase):
         )["id"]
         self.call("b", "pull")
 
+    def test_post_and_reply(self):
+        task = self.task
+        self.configure("c", "c@team.test")
+        f = self.root / "demo.md"
+        f.write_text("# Sample")
+        first = self.call(
+            "b",
+            "comment",
+            task,
+            "--note",
+            "请@c@team.test 核对 `@a@other.test`",
+            "--file",
+            f,
+        )
+        self.assertTrue(first["synced"])
+        msg = self.call("c", "inbox")[0]
+        self.assertEqual(msg["mentions"], ["c@team.test"])
+        self.assertEqual(msg["note"], "")
+        comment = self.call("c", "comments", task)[0]
+        self.assertEqual(comment["id"], first["id"])
+        self.assertEqual(
+            self.call("a", "library", self.project)[0]["id"], comment["attachments"][0]
+        )
+        self.assertEqual(
+            self.call("a", "library", self.project, "--task", task)[0]["id"],
+            comment["attachments"][0],
+        )
+        reply = self.call(
+            "c", "comment", task, "--note", "收到", "--reply-to", first["id"]
+        )["id"]
+        self.call("a", "comment", task, "--note", "好的", "--reply-to", reply)
+        self.assertEqual(self.call("c", "inbox")[0]["reply_to"], reply)
+        self.call("a", "edit-comment", task, reply, "--note", "篡改", fail=True)
+        self.call("a", "withdraw", task, reply, fail=True)
+        self.call("b", "react", task, reply, "👍")
+        self.assertEqual(
+            self.call("c", "comments", task)[1]["reactions"], {"👍": ["b@team.test"]}
+        )
+        self.call("b", "react", task, reply, "👍", "--remove")
+        version = self.call(
+            "c", "edit-comment", task, reply, "--note", "已看过", "--version", reply
+        )["id"]
+        self.call("c", "withdraw", task, reply, "--version", reply, fail=True)
+        self.call("c", "withdraw", task, reply, "--version", version)
+        self.call(
+            "b", "comment", task, "--note", "继续", "--reply-to", reply, fail=True
+        )
+        card = self.call("b", "show", "--task", task)["tasks"][0]
+        self.assertNotIn("已看过", json.dumps(card, ensure_ascii=False))
+        self.assertTrue(card["comments"][1]["withdrawn"])
+        self.assertEqual(card["comment_count"], 2)
+        self.assertEqual(card["latest"]["note"], "验收搜索")
+        self.assertEqual(card["count"], 1)
+        totals = self.call("a", "report", self.project)["totals"]
+        self.assertEqual(totals["comments"], 3)
+        self.assertEqual(totals["notes"], 0)
+        self.call("a", "role", self.project, "b@team.test", "viewer")
+        self.call("b", "comment", task, "--note", "无法发送", fail=True)
+        self.call("b", "react", task, first["id"], "👍", fail=True)
+
+    def test_concurrent_discussion_and_handoff(self):
+        offline = self.remote.rename(self.root / "offline.git")
+        try:
+            saved = self.call("b", "comment", self.task, "--note", "离线讨论")
+            self.assertFalse(saved["synced"])
+        finally:
+            offline.rename(self.remote)
+        self.call("a", "comment", self.task, "--note", "另一条")
+        self.call("a", "change", self.task, "--stage", "开发", "--note", "交接进度")
+        self.assertTrue(self.call("b", "sync")["synced"])
+        card = self.call("a", "show", "--task", self.task)["tasks"][0]
+        self.assertFalse(card["conflict"])
+        self.assertEqual(card["stage"], "开发")
+        self.assertEqual(card["latest"]["note"], "交接进度")
+        self.assertEqual(card["comment_count"], 2)
+        self.assertCountEqual(
+            [c["text"] for c in card["comments"]], ["离线讨论", "另一条"]
+        )
+
+    def test_task_tree(self):
+        parent = self.task
+        child = self.call("b", "create", self.project, "二级", "--parent", parent)["id"]
+        grandchild = self.call("b", "create", self.project, "三级", "--parent", child)[
+            "id"
+        ]
+        rows = self.call("a", "tree", parent)
+        self.assertEqual(
+            [(r["id"], r["depth"]) for r in rows],
+            [(parent, 0), (child, 1), (grandchild, 2)],
+        )
+        self.call("b", "comment", child, "--note", "归档前")
+        self.call("b", "archive", grandchild, "--note", "暂缓", "--allow-blocking")
+        self.call("b", "comment", grandchild, "--note", "归档后", fail=True)
+        self.assertTrue(self.call("a", "tree", parent)[-1]["archived"])
+
     def test_immediate_push_and_automatic_reads(self):
         self.assertEqual(
             self.git(

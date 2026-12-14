@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import collaboration
+import discussion
 import fcntl
 import json
 import settings
@@ -148,7 +149,8 @@ def make_card(history: list, project: dict) -> dict:
         archived = next(
             e["at"][:7] for e in reversed(history) if e["id"] == current["id"]
         )
-    last = history[-1]
+    last = next(e for e in reversed(history) if not e.get("discussion"))
+    posts = discussion.project(history)
     return dict(
         id=first["id"],
         title=clean(first["title"]),
@@ -161,9 +163,10 @@ def make_card(history: list, project: dict) -> dict:
         handoff=collaboration.handoff(history, current),
         stage=current["stage"],
         **planning.fields(current),
-        count=len(history),
+        count=sum(not e.get("discussion") for e in history),
+        comment_count=sum(not entry["withdrawn"] for entry in posts.values()),
         latest=dict(at=last["at"], note=last["note"][:160]),
-        seq=last["seq"],
+        seq=history[-1]["seq"],
     )
 
 
@@ -189,6 +192,8 @@ def inbox_state(records: list) -> list:
                 (seen if kind == "read" else archived).update(event["messages"])
         else:
             require(identity() in event["to"], "消息收件人不匹配")
+            if event.get("discussion"):
+                event = dict(event, note="", attachments=[])
             result.append(event)
     return [
         dict(e, read=e["id"] in seen, archived=e["id"] in archived)
@@ -319,6 +324,13 @@ def edit(head: str, kind: str, fields: dict) -> str:
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
+    upload = None
+    if kind in discussion.WRITES:
+        kind = "note"
+        if operation in ("withdraw", "react"):
+            fields = dict(
+                fields, note="撤回评论" if operation == "withdraw" else "表情回应"
+            )
     if kind in ("claim", "accept"):
         kind = "change" if kind == "claim" else "note"
         fields = dict(
@@ -445,6 +457,36 @@ def edit(head: str, kind: str, fields: dict) -> str:
             previous = history_for(head, task["id"])
 
             require(bool(task["archived"]) == (kind == "restore"), "请先恢复归档任务")
+            if operation in discussion.WRITES:
+                discussion.prepare(
+                    operation, event, fields, view, project["id"], previous, recipients
+                )
+                if operation == "comment" and fields.get("file"):
+                    attachment = fields["file"]
+                    upload = {
+                        k: event[k] for k in ("seq", "at", "author", "version", "by")
+                    }
+                    upload.update(kind="upload", id=secrets.token_hex(8))
+                    name = clean(attachment["name"], 200)
+                    if any(
+                        r["project"] == task["project"]
+                        and not r["folder"]
+                        and r["name"] == name
+                        for r in view["library"]
+                    ):
+                        name = upload["id"][:8] + "-" + name[-191:]
+                    library.populate(
+                        upload,
+                        dict(
+                            project=task["project"],
+                            name=name,
+                            content=attachment["content"],
+                        ),
+                        view,
+                        git,
+                    )
+                    check(upload)
+                    event["attachments"].append(upload["id"])
             if kind in ("archive", "restore"):
                 require(not task["conflict"], "请先解决冲突")
                 if kind == "archive" and task["archive_impact"]:
@@ -508,6 +550,11 @@ def edit(head: str, kind: str, fields: dict) -> str:
     changes = {
         path: blob for path in [storage.event_path(event), *storage.projection(event)]
     }
+    if upload:
+        oid = storage.object_id(git, upload)
+        for path in [storage.event_path(upload), *storage.projection(upload)]:
+            changes[path] = oid
+        changes[library.blob_path(upload)] = upload["blob"]
     if kind == "upload":
         changes[library.blob_path(event)] = event["blob"]
     if kind in ("create", "change", "note", "archive", "restore"):
@@ -515,7 +562,7 @@ def edit(head: str, kind: str, fields: dict) -> str:
         if kind in ("create", "change", "restore"):
             planning.validate_change(card, task, project, view)
         write_card(changes, card, task)
-    new = commit_events(changes, [head], f"board: {kind} {event.get('task', key)}")
+    new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
     advance(head, new)
     return key
 
@@ -669,7 +716,7 @@ def action(kind: str, fields: dict) -> dict:
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
     if (
-        kind in ("claim", "accept", "archive")
+        kind in ("claim", "accept", "archive", *discussion.WRITES)
         or ("expected" in fields and kind in ("change", "restore"))
         or (kind == "create" and fields.get("owner"))
     ):
@@ -681,6 +728,7 @@ def dispatch(kind: str, fields: dict) -> dict:
                 raise ValueError("无法核对最新负责人，请联网后重试") from None
         head = ref(LOCAL)
     if "revision" in fields and kind not in (
+        *discussion.WRITES,
         "sync",
         "push",
         "pull",
@@ -713,7 +761,7 @@ def dispatch(kind: str, fields: dict) -> dict:
             **preview.render(item["name"], content),
         )
     if kind == "detail":
-        return {"history": history_for(head, fields["task"])}
+        return discussion.detail(history_for(head, fields["task"]))
     if kind == "mail":
         return {
             "body": next(
@@ -733,6 +781,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            *discussion.WRITES,
             "accept",
             "claim",
             "project",
@@ -750,7 +799,10 @@ def dispatch(kind: str, fields: dict) -> dict:
     )
     key = edit(head, kind, fields)
     # Delivery may fail after commit. Never ask the caller to replay the edit.
-    return dict(id=key, **synchronize(saved=True))
+    result = dict(id=key, **synchronize(saved=True))
+    if kind in discussion.WRITES and "connection" in fields:
+        result["detail"] = discussion.detail(history_for(ref(LOCAL), fields["task"]))
+    return result
 
 
 def synchronize(saved: bool = False) -> dict:
@@ -871,6 +923,25 @@ def main() -> None:
     get.add_argument("--output", type=Path, required=True)
     preview = commands.add_parser("preview")
     preview.add_argument("resource")
+    for name in ("comments", "tree", *discussion.WRITES):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("task")
+        if name in ("comments", "tree"):
+            cmd.add_argument("--cached", action="store_true", help="仅读取本地缓存")
+        if name in ("withdraw", "edit-comment", "react"):
+            cmd.add_argument("target", help="评论编号")
+        if name in ("withdraw", "edit-comment"):
+            cmd.add_argument("--version", help="核对当前评论版本")
+        if name in ("comment", "edit-comment"):
+            cmd.add_argument("--note", "--text", required=True)
+        if name == "comment":
+            cmd.add_argument("--reply-to", help="回复指定评论")
+            cmd.add_argument("--file", type=Path, help="同时上传一个本地文件")
+            cmd.add_argument("--resource", dest="resources", action="append")
+            cmd.add_argument("--notify", action="append")
+        if name == "react":
+            cmd.add_argument("emoji", choices=discussion.EMOJI)
+            cmd.add_argument("--remove", action="store_true", help="取消表情回应")
     show = commands.add_parser("show")
     focus = commands.add_parser("focus")
     focus.add_argument("--project")
@@ -972,6 +1043,8 @@ def main() -> None:
         serve(snapshot, action, open_browser=args.command == "ui")
         return
     read_commands = (
+        "comments",
+        "tree",
         "show",
         "focus",
         "inbox",
@@ -998,11 +1071,21 @@ def main() -> None:
                     languages.translate("远端拉取失败，显示本地缓存。", LANG),
                     file=sys.stderr,
                 )
+    if args.command == "comment" and args.file:
+        with args.file.open("rb") as stream:
+            args.file = dict(
+                name=args.file.name, content=stream.read(library.LIMIT + 1)
+            )
     if args.command == "upload":
         args.name = args.path.name
         with args.path.open("rb") as f:
             args.content = f.read(library.LIMIT + 1)
-    if args.command == "report":
+    if args.command == "comments":
+        result = discussion.project(history_for(ref(LOCAL), args.task))
+        result = list(result.values())
+    elif args.command == "tree":
+        result = discussion.tree(snapshot(True), args.task)
+    elif args.command == "report":
         result = action("report", vars(args))
         if args.csv:
             print(reports.export(result), end="")
@@ -1028,6 +1111,8 @@ def main() -> None:
                 events = history_for(head, args.task)
                 require(events[0].get("project") == args.project, "找不到任务")
                 linked = set(make_card(events, project)["resources"])
+                for post in discussion.project(events).values():
+                    linked.update(post["attachments"])
                 result = [e for e in result if e["id"] in linked]
             elif args.folder is not None:
                 require(
@@ -1067,7 +1152,9 @@ def main() -> None:
         ]
         if args.task:
             require(result["tasks"], "找不到任务")
-            result["tasks"][0]["history"] = history_for(result["revision"], args.task)
+            result["tasks"][0].update(
+                discussion.detail(history_for(result["revision"], args.task))
+            )
     else:
         result = action(
             args.command, {k: v for k, v in vars(args).items() if v is not None}
