@@ -48,6 +48,9 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "focus": "查看个人工作台",
+    "accept": "确认接手",
+    "claim": "认领任务",
     "report": "项目报表",
     "configure": "仓库设置",
     "ui": "打开看板",

@@ -101,6 +101,14 @@ def summarize(tasks: list, archived_links: list, projects: list) -> None:
         tid = t["id"]
         kids = sorted(children[tid])
         blocked = [i for i in t["depends_on"] if i not in completed]
+        downstream = set(dependents[tid])
+        if t.get("parent"):
+            downstream.add(t["parent"])
+        t["archive_impact"] = (
+            sorted(i for i in downstream if i in index and not index[i].get("archived"))
+            if tid not in completed and not t["archived"]
+            else []
+        )
         t.update(
             children=kids,
             children_done=sum(i in completed for i in kids),

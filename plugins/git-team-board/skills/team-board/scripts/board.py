@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import collaboration
 import fcntl
 import json
 import settings
@@ -157,6 +158,7 @@ def make_card(history: list, project: dict) -> dict:
         heads=list(heads.values()),
         conflict=conflict,
         owner=current["owner"],
+        handoff=collaboration.handoff(history, current),
         stage=current["stage"],
         **planning.fields(current),
         count=len(history),
@@ -242,20 +244,23 @@ def snapshot(include_archive=False, compact=False) -> dict:
         connect()
     head, track = (ref(LOCAL), ref(TRACK)) if REPO else ("", "")
     view = overview(head, identity(), include_archive).copy()
-    del view["archived_links"]
-    today = date.today().isoformat()
-    view["tasks"] = [
-        dict(
-            t,
-            overdue=bool(
-                t["due"]
-                and t["due"] < today
-                and not t["completed"]
-                and not t["archived"]
-            ),
-        )
-        for t in view["tasks"]
-    ]
+    links = view.pop("archived_links")
+    today = date.today()
+    view["tasks"] = [t.copy() for t in view["tasks"]]
+    collaboration.annotate(view["tasks"], view["projects"], identity(), today)
+    index = {t["id"]: t for t in [*links, *view["tasks"]]}
+    mail = []
+    for item in view["inbox"]:
+        target = index.get(item.get("task", item["id"]))
+        if target:
+            item = dict(
+                item,
+                project=target["project"],
+                task_title=target["title"],
+                task_archived=bool(target["archived"]),
+            )
+        mail.append(item)
+    view["inbox"] = mail
     if compact:
         view = {
             **view,
@@ -266,6 +271,7 @@ def snapshot(include_archive=False, compact=False) -> dict:
         }
     return dict(
         **view,
+        today=today.isoformat(),
         revision=head,
         me=identity(),
         config=CONFIG,
@@ -312,6 +318,15 @@ def edit(head: str, kind: str, fields: dict) -> str:
     key = secrets.token_hex(8)
     me = identity()
     require(me, "请在插件设置中配置身份")
+    operation = kind
+    if kind in ("claim", "accept"):
+        kind = "change" if kind == "claim" else "note"
+        fields = dict(
+            fields,
+            owner=me,
+            note=fields.get("note")
+            or ("认领任务" if operation == "claim" else "已确认接手"),
+        )
     event = dict(
         id=key,
         version=1,
@@ -338,6 +353,20 @@ def edit(head: str, kind: str, fields: dict) -> str:
         }
         if fields.get("message") != "all":
             ids &= {fields["message"]}
+        elif kind == "read" and "selected" in fields:
+            ids.intersection_update(fields["selected"])
+        elif kind == "read" and fields.get("project"):
+            library.project_for(view, fields["project"])
+            targets = {
+                t["id"]
+                for t in [*view["tasks"], *view["archived_links"]]
+                if t["project"] == fields["project"]
+            }
+            ids.intersection_update(
+                e["id"]
+                for e in view["inbox"]
+                if not e["archived"] and e.get("task", e["id"]) in targets
+            )
         require(ids, "没有符合条件的消息")
         event["messages"] = sorted(ids)[:10000]
     elif kind == "message":
@@ -368,6 +397,26 @@ def edit(head: str, kind: str, fields: dict) -> str:
             require(task, "找不到任务")
             project = library.project_for(view, task["project"])
             library.authorize(project, kind)
+            if operation == "claim":
+                require(
+                    not task["owner"]
+                    and not task["conflict"]
+                    and not task["completed"],
+                    "此任务当前不可认领，请刷新看板",
+                )
+            if operation == "accept":
+                handoff = task.get("handoff")
+                require(
+                    task["owner"] == me
+                    and not task["conflict"]
+                    and not task["completed"]
+                    and handoff
+                    and not handoff["accepted_at"]
+                    and fields.get("assignment", handoff["id"]) == handoff["id"],
+                    "当前没有可确认的交接，请刷新任务",
+                )
+                event["accepts"] = handoff["id"]
+                recipients.add(handoff["by"])
             if kind != "note":
                 responsible = (
                     project["role"] in ("owner", "admin")
@@ -398,6 +447,14 @@ def edit(head: str, kind: str, fields: dict) -> str:
             require(bool(task["archived"]) == (kind == "restore"), "请先恢复归档任务")
             if kind in ("archive", "restore"):
                 require(not task["conflict"], "请先解决冲突")
+                if kind == "archive" and task["archive_impact"]:
+                    require(
+                        fields.get("allow_blocking") is True
+                        and fields.get("impact", task["archive_impact"])
+                        == task["archive_impact"],
+                        "归档会使其他任务继续等待，请先完成或解除依赖。确认保留阻塞可使用 --allow-blocking · "
+                        + ", ".join(task["archive_impact"][:10]),
+                    )
                 event.update(
                     parents=[h["id"] for h in task["heads"]],
                     stage=task["stage"],
@@ -415,6 +472,22 @@ def edit(head: str, kind: str, fields: dict) -> str:
                     owner=clean(fields.get("owner", task["owner"]), empty=True).lower(),
                 )
         if kind != "note":
+            if (
+                kind in ("create", "change")
+                and event["owner"]
+                and (
+                    not task
+                    or task["owner"] != event["owner"]
+                    or any(h["owner"] != event["owner"] for h in task["heads"])
+                )
+            ):
+                require(
+                    library.effective_role(project, settings.address(event["owner"]))
+                    != "viewer",
+                    "该负责人是只读成员，请先调整项目角色",
+                )
+                if event["owner"] != me and event["stage"] != project["stages"][-1]:
+                    event["request_acceptance"] = True
             if task and task["conflict"] and kind == "change":
                 for k in planning.DEFAULTS:
                     if any(h[k] != task[k] for h in task["heads"]) and k not in fields:
@@ -595,6 +668,18 @@ def action(kind: str, fields: dict) -> dict:
 
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
+    if (
+        kind in ("claim", "accept", "archive")
+        or ("expected" in fields and kind in ("change", "restore"))
+        or (kind == "create" and fields.get("owner"))
+    ):
+        # Recheck the live assignment under the same lock as the write.
+        try:
+            pull(head)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            if kind in ("claim", "accept"):
+                raise ValueError("无法核对最新负责人，请联网后重试") from None
+        head = ref(LOCAL)
     if "revision" in fields and kind not in (
         "sync",
         "push",
@@ -602,6 +687,8 @@ def dispatch(kind: str, fields: dict) -> dict:
         "project",
         "note",
         "change",
+        "accept",
+        "claim",
         "archive",
         "restore",
         "message",
@@ -646,6 +733,8 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            "accept",
+            "claim",
             "project",
             "create",
             "change",
@@ -749,6 +838,7 @@ def main() -> None:
     inbox.add_argument("--archived", action="store_true")
     for kind in ("read", "file", "unfile"):
         commands.add_parser(kind).add_argument("message")
+    commands.choices["read"].add_argument("--project")
     commands.add_parser("ui", help="在浏览器中打开看板")
     report = commands.add_parser("report")
     report.add_argument("project")
@@ -782,7 +872,17 @@ def main() -> None:
     preview = commands.add_parser("preview")
     preview.add_argument("resource")
     show = commands.add_parser("show")
-    for read in (show, inbox, commands.choices["library"], get, roles, preview):
+    focus = commands.add_parser("focus")
+    focus.add_argument("--project")
+    focus.add_argument("--filter", choices=collaboration.FILTERS)
+    inbox.add_argument("--project")
+    for op in ("accept", "claim"):
+        quick = commands.add_parser(op)
+        quick.add_argument("task")
+        quick.add_argument("--note")
+        if op == "accept":
+            quick.add_argument("--assignment", help="核对本次交接编号")
+    for read in (show, focus, inbox, commands.choices["library"], get, roles, preview):
         read.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     show.add_argument("--archived", action="store_true")
     show.add_argument("--mine", action="store_true")
@@ -802,6 +902,12 @@ def main() -> None:
         "restore",
     ):
         cmd = commands.add_parser(name)
+        if name == "archive":
+            cmd.add_argument(
+                "--allow-blocking",
+                action="store_true",
+                help="确认归档仍被依赖的未完成任务",
+            )
         if name == "project":
             cmd.add_argument("name")
             cmd.add_argument("--stages", nargs="+")
@@ -845,6 +951,8 @@ def main() -> None:
             cmd.add_argument("--note", required=name != "create")
     languages.describe(parser, commands, LANG)
     args = parser.parse_args()
+    if args.command == "read" and args.project and args.message != "all":
+        raise ValueError("项目筛选仅适用于 read all")
     if args.command == "language":
         languages.save(args.language)
         print(json.dumps({"language": args.language}))
@@ -865,6 +973,7 @@ def main() -> None:
         return
     read_commands = (
         "show",
+        "focus",
         "inbox",
         "library",
         "download",
@@ -929,11 +1038,15 @@ def main() -> None:
                     "找不到文件夹",
                 )
                 result = [e for e in result if e["folder"] == args.folder]
+    elif args.command == "focus":
+        result = collaboration.queue(snapshot(), args.project, args.filter)
     elif args.command == "inbox":
         result = [
             e
             for e in snapshot()["inbox"]
-            if (not args.unread or not e["read"]) and args.archived == e["archived"]
+            if (not args.unread or not e["read"])
+            and args.archived == e["archived"]
+            and (not args.project or e.get("project") == args.project)
         ]
     elif args.command == "show":
         result = snapshot(args.archived or bool(args.task))

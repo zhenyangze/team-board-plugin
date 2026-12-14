@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 SCRIPT = (
@@ -305,6 +306,88 @@ class BoardTest(unittest.TestCase):
         self.assertTrue(result["completed"])
         change(child, "--clear-parent", "--clear-dependencies")
         self.assertEqual(self.call("b", "show", "--parent", t)["tasks"], [])
+
+    def test_accept_is_specific_to_an_assignment_and_distinct_from_read(self):
+        p, tid = self.project, self.task
+        self.call("b", "read", tid)
+        incoming = self.call("b", "focus", "--project", p, "--filter", "incoming")
+        self.assertEqual(incoming["unread"], 0)
+        self.assertEqual(incoming["tasks"][0]["handoff"]["id"], tid)
+        self.assertEqual(self.call("a", "focus")["counts"]["waiting"], 1)
+        self.call("a", "accept", tid, fail=True)
+        self.call("a", "change", tid, "--priority", "P0", "--note", "urgent")
+        self.call("b", "accept", tid, "--assignment", tid, "--note", "接手")
+        self.call("b2", "accept", tid, fail=True)
+        receipt = self.call("a", "inbox", "--project", p)[0]
+        self.assertEqual(receipt["accepts"], tid)
+        self.assertEqual(self.call("a", "focus")["counts"]["waiting"], 0)
+        totals = self.call("a", "report", p)["totals"]
+        self.assertEqual((totals["accepted"], totals["notes"]), (1, 0))
+        self.call("a", "change", tid, "--owner", "a@team.test", "--note", "接回")
+        self.call("a", "change", tid, "--owner", "b@team.test", "--note", "新交接")
+        self.call("b", "accept", tid, "--assignment", tid, fail=True)
+        self.assertEqual(self.call("b", "focus")["counts"]["incoming"], 1)
+
+    def test_focus_dates_claim_and_viewer_assignment(self):
+        p = self.project
+        first = self.call("a", "create", p, "等待认领")["id"]
+        self.call("b", "claim", first)
+        self.call("a", "claim", first, fail=True)
+        self.call("a", "role", p, "v@team.test", "viewer")
+        self.call("a", "create", p, "只读", "--owner", "v@team.test", fail=True)
+        for days in (-1, 0, 3, 4):
+            self.call(
+                "a",
+                "create",
+                p,
+                str(days),
+                "--owner",
+                "b@team.test",
+                "--due",
+                (date.today() + timedelta(days=days)).isoformat(),
+                "--depends-on",
+                first,
+            )
+        focus = self.call("b", "focus")
+        self.assertEqual(
+            [focus["counts"][k] for k in ("overdue", "today", "soon", "blocked")],
+            [1, 1, 1, 4],
+        )
+        self.assertEqual(len(focus["tasks"]), 5)
+        self.assertEqual(
+            self.call("b", "focus", "--filter", "overdue")["tasks"][0]["blocked_by"],
+            [first],
+        )
+
+    def test_project_receipt_scope_and_archived_notification(self):
+        other = self.call("a", "project", "其他项目")["id"]
+        self.call("a", "create", other, "跨项目", "--owner", "b@team.test")
+        self.call("a", "archive", self.task, "--note", "结束")
+        messages = self.call("b", "inbox", "--project", self.project)
+        self.assertTrue(messages[0]["task_archived"])
+        self.assertEqual(messages[0]["task_title"], "接入搜索")
+        self.call("b", "read", "all", "--project", self.project)
+        self.assertEqual(
+            [e["project"] for e in self.call("b", "inbox", "--unread")], [other]
+        )
+        self.assertFalse(self.call("b", "focus", "--project", self.project)["tasks"])
+
+    def test_archive_impact_uses_latest_links_and_preserves_blocking(self):
+        dependent = self.call(
+            "b", "create", self.project, "联调", "--depends-on", self.task
+        )["id"]
+        self.assertIn(
+            dependent, self.call("a", "archive", self.task, "--note", "暂缓", fail=True)
+        )
+        self.call("a", "archive", self.task, "--note", "暂缓", "--allow-blocking")
+        card = self.call("b", "show", "--task", dependent)["tasks"][0]
+        self.assertEqual(card["blocked_by"], [self.task])
+        self.assertEqual(card["archived_links"][self.task], "接入搜索")
+        self.call("a", "restore", self.task, "--note", "恢复")
+        self.assertIn(
+            dependent,
+            self.call("a", "show", "--task", self.task)["tasks"][0]["archive_impact"],
+        )
 
     def test_role_rules(self):
         self.call("a", "role", self.project, "*", "viewer")

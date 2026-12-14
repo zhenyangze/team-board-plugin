@@ -20,6 +20,7 @@ METRICS = (
     "updated",
     "notes",
     "handoffs",
+    "accepted",
     "finished",
     "active_days",
 )
@@ -50,6 +51,7 @@ def histories(git, head, ids):
                             k: e.get(k)
                             for k in (
                                 "kind",
+                                "accepts",
                                 "id",
                                 "parents",
                                 "stage",
@@ -106,7 +108,7 @@ def build(git, head, view, fields):
             if e["kind"] == "create":
                 r["created"] += 1
             if e["kind"] == "note":
-                r["notes"] += 1
+                r["accepted" if e.get("accepts") else "notes"] += 1
             if e["kind"] != "change":
                 continue
             r["updated"] += 1
