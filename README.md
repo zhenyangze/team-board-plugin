@@ -225,6 +225,14 @@ team-board restore TID --note "Additional testing requested"
 
 Archiving a message affects only your inbox. Archiving a task removes it from active counts. You can still open it from old messages. Restoring preserves its ID. Before archiving an unfinished prerequisite or subtask, review the tasks that depend on it. Complete it or correct the links first. To leave those tasks blocked deliberately, confirm in the UI or run `team-board archive TID --allow-blocking --note "Deferred"`.
 
+## Browse a large project
+
+Project boards open in **Compact** by default. Use **Compact** or **Standard** beside the project title. Compact cards show the title, priority, owner, short ID and due date. Warnings, subtask progress and discussion or resource counts stay visible. Hover over a title for a preview or choose Standard to compare handoff summaries across cards.
+
+Each stage scrolls independently. **Load more** adds up to 30 cards to that stage. The stage total and search include matches beyond the displayed cards. Try a short ID such as `#1b9773` or an assignee's email. Switching density keeps your filters and place in each column.
+
+The preference applies to all projects in your local profile. It never creates a Git commit or changes a teammate's view. You can also run `team-board density standard` or `team-board density compact`. An open board picks up the change on its next sync.
+
 ## Subtasks and dependencies
 
 Open a card and select **Subtasks**. Expand a branch and choose **+ Subtask** on the relevant parent. Each child has its own assignee, stage, dates, dependencies, discussion, and handoff history. A parent shows progress across its immediate children. Project progress counts each active card once, including parents and children. On narrow screens, switch between **Task details** and **Discussion & subtasks**.
@@ -387,7 +395,7 @@ Local settings live in `~/.config/git-team-board/settings.json`. Each connection
 | `history/<prefix>/<object-id>/<year-month>/<event-id>.json` | Append-only events |
 | `people/<email-hash>/` | Monthly inbox and receipt indexes |
 
-The board reads active summaries and your inbox. Each column displays 30 cards at a time. Search covers task ID, title, project, and latest summary. Opening a card loads its history. The browser fetches file contents on demand. The initial Git fetch still includes branch history and file blobs. Large histories, inbox indexes, and active card counts affect sync and load times.
+The board reads active summaries and your inbox. Each column displays 30 cards at a time. Search covers task ID, title, assignee, project, and latest summary. Opening a card loads its history. The browser fetches file contents on demand. The initial Git fetch still includes branch history and file blobs. Large histories, inbox indexes, and active card counts affect sync and load times.
 
 Writes check the previous Git reference and rebuild changed paths. Concurrent sync merges new events and recomputes affected cards. When another writer pushes first, sync tries up to three times. Avoid force pushes and manual history rewrites.
 
@@ -401,6 +409,7 @@ Run tests from the plugin repository root. They use disposable Git repositories.
 python3 -B -m unittest discover -s tests -v
 python3 -B tests/scale_smoke.py
 python3 -B tests/ui_smoke.py
+python3 -B tests/density_smoke.py
 python3 -B tests/preview_smoke.py
 python3 -B tests/collaboration_smoke.py
 python3 -B tests/discussion_smoke.py

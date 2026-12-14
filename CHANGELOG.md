@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.11.0 — 2026-12-14
+
+- Project boards open in Compact view. Switch to Standard for handoff summaries. The UI and `team-board density compact|standard` share a local preference across projects.
+- Scroll and load cards independently by stage. Keep column headings visible and preserve reading position when switching density.
+- Find tasks by assignee or short ID, including cards beyond the first 30 in each stage.
+
 ## 1.10.0 — 2026-12-14
 
 - The skill includes task inputs selected by name or local path, even when they were never uploaded to the conversation. It retrieves shared copies by resource ID on other devices.
