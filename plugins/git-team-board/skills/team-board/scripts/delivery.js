@@ -6,13 +6,22 @@ const evidenceLabels = {
   remaining: "遗留问题",
   next_steps: "下一步",
 };
+function attachmentInput(label) {
+  return `<label>${ui(label)}<input id="deliveryFiles" type="file" multiple></label>
+    <div id="deliveryNames"></div>
+    <small>${ui("网页每次合计最多 20 MiB，更多文件可用命令行分项指定。")}</small>`;
+}
+function taskFilesForm() {
+  return `<div id="deliveryPanel">
+    ${attachmentInput("任务附件")}
+    <small>${ui("与任务一起提交到项目资料库，仓库成员可查看。")}</small>
+  </div>`;
+}
 function deliveryForm() {
   return `<details id="deliveryPanel">
     <summary>${ui("交付成果与附件")}<span id="deliveryCount"></span></summary>
     <small>${ui("随任务更新一起提交。仅选择允许团队查看的文件。")}</small>
-    <label>${ui("交付附件")}<input id="deliveryFiles" type="file" multiple></label>
-    <div id="deliveryNames"></div>
-    <small>${ui("网页每次合计最多 20 MiB，更多文件可用命令行分项指定。")}</small>
+    ${attachmentInput("交付附件")}
     ${Object.entries(evidenceLabels)
       .map(
         ([key, label]) =>
@@ -28,9 +37,11 @@ function initDelivery() {
   panel.oninput = () => {
     const files = Array.from($("#deliveryFiles").files);
     $("#deliveryNames").textContent = files.map((f) => f.name).join(" · ");
-    $("#deliveryCount").textContent = files.length
-      ? ` · ${files.length} ${ui("附件")}`
-      : "";
+    const count = $("#deliveryCount");
+    if (count)
+      count.textContent = files.length
+        ? ` · ${files.length} ${ui("附件")}`
+        : "";
   };
 }
 function draftDelivery() {
@@ -39,8 +50,8 @@ function draftDelivery() {
     if (field.value.trim())
       delivery[field.dataset.evidence] = field.value.trim();
   }
-  const commits = $("#deliveryCommits")
-    .value.split(/[,，\s]+/)
+  const commits = ($("#deliveryCommits")?.value || "")
+    .split(/[,，\s]+/)
     .filter(Boolean);
   if (commits.length) delivery.commits = commits;
   const files = Array.from($("#deliveryFiles").files);
@@ -76,7 +87,12 @@ async function submitDelivery(kind, fields, draft) {
       ),
     );
     busy = false;
-    await api(kind, { ...fields, delivery });
+    await api(
+      kind,
+      kind === "create"
+        ? { ...fields, files: delivery.files }
+        : { ...fields, delivery },
+    );
   } catch (e) {
     $("#error").textContent = e.message;
   } finally {

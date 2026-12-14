@@ -615,7 +615,7 @@ $("form").onsubmit = (e) => {
       box.dataset.picker === "parent" ? value[0] || "" : value;
   }
   const evidence = $("#deliveryPanel") ? draftDelivery() : null;
-  if (evidence && kind !== "change") {
+  if (evidence && kind !== "change" && kind !== "create") {
     $("#error").textContent = ui("交付内容需随任务更新一起提交。");
     return;
   }

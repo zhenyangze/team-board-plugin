@@ -77,7 +77,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                 payload = json.loads(self.rfile.read(size))
                 kind = payload["kind"]
                 if (
-                    kind not in ("upload", "comment", "change", "claim")
+                    kind not in ("upload", "comment", "create", "change", "claim")
                     and size > 500000
                 ):
                     return self.send_error(413)

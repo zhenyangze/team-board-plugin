@@ -337,11 +337,13 @@ function createTask(p, parent = "") {
       owner() +
       planForm(card) +
       note(t("背景与验收标准"), false) +
+      taskFilesForm() +
       notify(),
     "create",
     t("创建任务"),
   );
   setupPickers(p, card);
+  initDelivery();
 }
 function describePlan(e) {
   if (!e.priority) return "";

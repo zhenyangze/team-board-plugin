@@ -154,6 +154,8 @@ function openWorkspace(card, history, comments) {
   };
   refreshWorkspace({ history, comments }, "open");
   if (history.at(-1)?.delivery) selectTab("handoffs");
+  else if (history.at(-1)?.attachments?.length && card.resources.length)
+    selectTab("files");
 }
 // Keep the resource picker bounded even for projects with thousands of files.
 function populateResources() {

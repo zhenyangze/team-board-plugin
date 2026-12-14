@@ -202,6 +202,40 @@ def check(tmp):
             page.locator("#fileBody").filter(has_text="Verified").wait_for()
             click("#closePreview")
             click("#editor [data-op=close]")
+            # The create endpoint accepts multiple inputs, including requests above 500 KB.
+            click("[data-op=create]")
+            page.locator("input[name=title]").fill("带附件的新任务")
+            picture = SCRIPT.parents[5] / "docs/screenshots/zh-CN/board-light.png"
+            files.set_input_files(
+                [
+                    {
+                        "name": "截图.png",
+                        "mimeType": "image/png",
+                        "buffer": picture.read_bytes(),
+                    },
+                    {
+                        "name": "说明.txt",
+                        "mimeType": "text/plain",
+                        "buffer": b"task input" * 51000,
+                    },
+                ]
+            )
+            assert "截图.png" in page.locator("#deliveryNames").inner_text()
+            click("#actions .primary")
+            page.locator("#editor").wait_for(state="hidden")
+            new_card = page.locator(".card").filter(has_text="带附件的新任务")
+            tid = new_card.get_attribute("data-id")
+            received = run(peer, "context", tid)
+            assert {r["name"] for r in received["resources"]} == {
+                "截图.png",
+                "说明.txt",
+            }
+            assert not received["last_delivery_id"]
+            click(f'.card[data-id="{tid}"]')
+            page.locator("#activity .linkItem").filter(has_text="截图.png").click()
+            page.locator("#fileBody img").wait_for()
+            click("#closePreview")
+            click("#editor [data-op=close]")
             # A CLI review should reach a teammate's open board with its evidence.
             review = run(peer, "create", p, "验证检索性能")["id"]
             run(peer, "progress", review, "start", "--note", "准备回归")
