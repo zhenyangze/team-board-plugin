@@ -99,7 +99,7 @@ function assignmentPanel(card, p) {
     : t("待接手");
   return `<div class="handoff"><div class="between"><strong>${esc(status)}</strong>${action}</div>
    <small>${esc(h.by)} → ${esc(card.owner)}</small>
-   ${h.summary ? "<p>" + esc(h.summary) + "</p>" : ""}
+   ${h.summary && h.id !== card.id ? "<p>" + esc(h.summary) + "</p>" : ""}
    ${action ? "<small>" + t("确认后会通知交接人和创建者，任务阶段保持不变。") + "</small>" : ""}</div>`;
 }
 function enhanceEditor(kind) {
@@ -151,7 +151,7 @@ dialog.addEventListener("cancel", (e) => {
   if (busy || !leaveDraft()) e.preventDefault();
 });
 window.addEventListener("beforeunload", (e) => {
-  if (dialog.open && dialog.dataset.dirty) {
+  if (dialog.open && (dialog.dataset.dirty || hasDiscussionDraft())) {
     e.preventDefault();
     e.returnValue = true;
   }
@@ -177,7 +177,7 @@ async function openArchivedTask(id) {
   panel = "board";
   limit = 30;
   await api("show");
-  if (task(id)) api("detail", { task: id });
+  if (task(id)) await api("detail", { task: id });
 }
 function inbox() {
   $("#page").innerHTML =
@@ -211,18 +211,26 @@ function letters() {
       .map((e) => {
         const tid = e.task || e.id;
         const p = project(e.project);
-        const label = e.accepts
-          ? t("已确认接手")
-          : e.request_acceptance
-            ? t("交接请求")
-            : e.stage
-              ? stageLabel(p, e.stage)
-              : t("追加上下文");
+        const label = e.discussion
+          ? t(
+              e.mentions?.includes(data.me)
+                ? "提到了你"
+                : e.reply_to
+                  ? "回复了评论"
+                  : "发表评论",
+            )
+          : e.accepts
+            ? t("已确认接手")
+            : e.request_acceptance
+              ? t("交接请求")
+              : e.stage
+                ? stageLabel(p, e.stage)
+                : t("追加上下文");
         const linked = e.task_title && p;
         return `<article class="entry ${e.read ? "" : "unread"}"><div class="between"><strong>${esc(e.author)} · ${esc(e.by)}</strong><small>${when(e)}</small></div>
       ${linked ? `<h3>${esc(p.name)} / ${esc(e.task_title)} · ${esc(label)} ${e.task_archived ? " · " + t("已归档") : ""}</h3>` : ""}
       <p>${esc(e.note)}</p><div class="row">
-      ${linked ? btn(e.task_archived ? "archivedTask" : "task", t("查看任务"), tid) : ""}
+      ${linked && e.discussion ? btn("commentLink", t("查看评论"), e.id) : linked ? btn(e.task_archived ? "archivedTask" : "task", t("查看任务"), tid) : ""}
       ${e.truncated ? btn("mail", t("阅读全文"), e.id) : ""}
       ${btn(e.archived ? "unfile" : "file", e.archived ? t("恢复消息") : t("归档消息"), e.id)}
       ${e.read ? t("已读") : btn("read", t("标为已读"), e.id)}</div></article>`;

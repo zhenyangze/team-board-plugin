@@ -6,10 +6,12 @@
     <title>Git 团队看板</title>
     <link rel="icon" href="/logo.svg" />
     <link rel="stylesheet" href="/board.css" />
+    <link rel="stylesheet" href="/discussion.css" />
     <script src="/board.js" defer></script>
     <script src="/planner.js" defer></script>
     <script src="/collaboration.js" defer></script>
     <script src="/preview.js" defer></script>
+    <script src="/discussion.js" defer></script>
   </head>
   <body>
     <aside>
@@ -34,12 +36,14 @@
       <form>
         <div class="between">
           <h2 id="heading"></h2>
+          <button type="button" id="mobileTab" data-op="mobileTab"></button>
           <button type="button" aria-label="关闭" data-op="close">×</button>
         </div>
         <div id="fields"></div>
         <div id="error" role="alert"></div>
         <div id="actions"></div>
       </form>
+      <section id="conversation" hidden></section>
     </dialog>
     <dialog id="preview" aria-labelledby="fileTitle">
       <div class="between previewBar">

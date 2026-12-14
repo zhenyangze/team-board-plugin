@@ -111,6 +111,10 @@ async function sync(manual) {
       const changed =
         result.board.revision !== data.revision ||
         result.board.today !== data.today;
+      if (changed && dialog.open && workspace && !workspace.reading) {
+        await receiveUpdates(result.board, start);
+        return;
+      }
       // Keep the card's original state heads while its draft is open.
       if (
         changed &&
@@ -144,18 +148,23 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("online", () => schedule(0));
 dialog.addEventListener("close", () => {
+  if (!dialog.open) resetWorkspace();
   if (!busy && $("#status").textContent.includes(ui("收到更新"))) schedule(0);
 });
 async function api(kind, fields = {}) {
   if (busy) return;
   busy = true;
   generation++;
+  const discussing = ["comment", "edit-comment", "withdraw", "react"].includes(
+    kind,
+  );
   const saving = !["show", "detail", "mail", "configure", "language"].includes(
     kind,
   );
   if (saving) {
     $("#status").textContent = ui("正在保存并同步…");
-    if (dialog.open) $("#error").textContent = ui("正在保存并同步…");
+    if (discussing) $("#discussionError").textContent = ui("正在保存并同步…");
+    else if (dialog.open) $("#error").textContent = ui("正在保存并同步…");
   }
   document.body.setAttribute("aria-busy", "true");
   try {
@@ -173,7 +182,16 @@ async function api(kind, fields = {}) {
     if (response.status === 403) throw Error(ui("请从 Codex 重新打开看板"));
     const result = await response.json();
     if (result.error) throw Error(result.error);
-    if (kind === "detail") return details(fields.task, result.history);
+    if (kind === "detail")
+      return details(fields.task, result.history, result.comments);
+    if (result.detail) {
+      data = result.board;
+      render();
+      showSync(result.synced, result.message);
+      refreshWorkspace(result.detail, kind);
+      schedule();
+      return;
+    }
     if (kind === "mail")
       return (
         modal(
@@ -210,7 +228,9 @@ async function api(kind, fields = {}) {
   } catch (e) {
     if (saving) $("#status").textContent = ui("请核对保存结果");
     schedule(0);
-    if (dialog.open) $("#error").textContent = serverMessage(e.message);
+    if (discussing && workspace)
+      $("#discussionError").textContent = serverMessage(e.message);
+    else if (dialog.open) $("#error").textContent = serverMessage(e.message);
     else toast(serverMessage(e.message));
   } finally {
     busy = false;
@@ -384,6 +404,7 @@ function cards() {
     "</div>";
 }
 function modal(title, fields, kind, label, extra = "") {
+  resetWorkspace();
   delete dialog.dataset.dirty;
   $("#heading").textContent = title;
   $("#fields").innerHTML = fields;
@@ -430,25 +451,21 @@ const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), 
 const owner = (email = "") =>
   input(ui("负责人邮箱（留空可认领）"), "owner", email, "type=email") +
   btn("claim", ui("分给我"), "", "plain");
-function details(id, records) {
+function details(id, records, comments) {
+  const card = task(id);
+  taskForm(id, records);
+  openWorkspace(card, records, comments);
+}
+function taskForm(id, records) {
   const t = task(id),
     p = project(t.project);
-  const history = records
-    .slice()
-    .reverse()
-    .map(
-      (
-        e,
-      ) => `<div class="record"><small>${esc(e.author)} · ${esc(e.by)} · ${when(e)}</small>
-  <div>${e.stage ? (e.kind === "archive" ? ui("归档") + " · " : e.kind === "restore" ? ui("恢复") + " · " : "") + esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || ui("待认领")) : e.accepts ? ui("已确认接手") : ui("追加上下文")}</div><small>${esc(describePlan(e))}</small><p>${esc(e.note)}</p></div>`,
-    )
-    .join("");
+  const description = records[0]?.note;
   const conflict = t.conflict
     ? `<div class="warn">${ui("多人同时修改，请核对后确认阶段和负责人。")}${t.heads.map((e) => `<p>${esc(e.author)} → ${esc(stageLabel(p, e.stage))} · ${esc(e.owner || ui("待认领"))} · ${esc(describePlan(e))}</p>`).join("")}</div>`
     : "";
   const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${related(t, p)}<div class="timeline">${history}</div>${conflict}`;
+  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${description ? `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>` : ""}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
   const info =
     "<small>" +
     ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
@@ -493,7 +510,16 @@ $("form").onsubmit = (e) => {
   if (busy) return;
   const fields = Object.fromEntries(new FormData(e.target));
   const kind = e.submitter?.value || $("#actions .primary").value;
-  if (kind === "dismiss") return dialog.close();
+  if (kind === "dismiss") {
+    if (leaveDraft()) dialog.close();
+    return;
+  }
+  if (hasDiscussionDraft()) {
+    $("#error").textContent = ui("请先发送或取消评论草稿。");
+    selectTab("comments");
+    mobileTab(true);
+    return;
+  }
   if (fields.stages) fields.stages = fields.stages.split(/[,，]/);
   if ("notify" in fields)
     fields.notify = fields.notify.split(/[,，\s]+/).filter(Boolean);
@@ -528,7 +554,7 @@ $("form").onsubmit = (e) => {
       box.dataset.picker === "parent" ? value[0] || "" : value;
   }
   if (fields.task) {
-    const t = task(fields.task);
+    const t = workspace?.card || task(fields.task);
     fields.expected = t.heads.map((h) => h.id);
     if (kind === "change" && !("owner" in fields)) fields.owner = data.me;
     if (
@@ -593,10 +619,20 @@ document.addEventListener("click", (e) => {
     case "close":
       if (leaveDraft()) dialog.close();
       break;
+    case "commentLink":
+      openComment(id);
+      break;
+    case "mobileTab":
+      mobileTab();
+      break;
     case "accept":
-      if (dialog.dataset.dirty)
+      if (dialog.dataset.dirty || hasDiscussionDraft())
         $("#error").textContent = ui("请先保存当前编辑，再确认接手。");
-      else api("accept", { task: id, assignment: task(id).handoff.id });
+      else
+        api("accept", {
+          task: id,
+          assignment: (workspace?.card || task(id)).handoff.id,
+        });
       break;
     case "outline":
       insertOutline();

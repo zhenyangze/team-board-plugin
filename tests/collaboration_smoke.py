@@ -134,7 +134,7 @@ def check(tmp):
             click("[data-op=focusFilter][data-id=incoming]")
             assert page.locator(".focusItem").count() == 1
             click(".focusItem")
-            page.locator("#editor textarea").fill("稍后处理")
+            page.locator("#editor textarea[name=note]").fill("稍后处理")
             page.once("dialog", lambda d: d.dismiss())
             click('#editor [value="archive"]')
             assert page.locator("#editor").is_visible()
@@ -159,9 +159,9 @@ def check(tmp):
             click(f'[data-op=view][data-id="{p}"]')
             click("[data-op=create]")
             assert page.locator("#teamEmails option").count() >= 2
-            page.locator("#editor textarea").fill("验收说明")
+            page.locator("#editor textarea[name=note]").fill("验收说明")
             click("[data-op=outline]")
-            draft = page.locator("#editor textarea").input_value()
+            draft = page.locator("#editor textarea[name=note]").input_value()
             assert "下一步" in draft and "验收说明" in draft
             page.once("dialog", lambda d: d.dismiss())
             page.keyboard.press("Escape")

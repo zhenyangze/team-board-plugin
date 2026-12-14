@@ -1,0 +1,177 @@
+"""Two people, one project and a live browser against a disposable Git remote."""
+
+from datetime import date, timedelta
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from playwright.sync_api import sync_playwright
+from test_board import SCRIPT
+
+
+def check(tmp):
+    repo = tmp / "tasks.git"
+    subprocess.run(["git", "init", "-q", "--bare", repo], check=True)
+    cmd = [sys.executable, "-B", str(SCRIPT)]
+
+    def env(user):
+        return {**os.environ, "GIT_TEAM_BOARD_HOME": str(tmp / user)}
+
+    def run(user, *args):
+        return json.loads(subprocess.check_output([*cmd, *args], env=env(user)))
+
+    def day(offset):
+        return (date.today() + timedelta(days=offset)).isoformat()
+
+    me, peer = "lin@example.org", "mei@example.org"
+    for who, name in [(me, "林夏"), (peer, "梅青")]:
+        run(who, "configure", "--url", repo, "--name", name, "--email", who)
+    p = run(peer, "project", "产品工作台")["id"]
+    assigned = run(
+        peer,
+        "create",
+        p,
+        "核对发布清单",
+        "--owner",
+        me,
+        "--note",
+        "验收移动端和网页端的发布结果，补齐上线记录。",
+        "--priority",
+        "P1",
+        "--due",
+        day(2),
+    )["id"]
+    child = run(peer, "create", p, "移动端验收", "--parent", assigned, "--owner", me)[
+        "id"
+    ]
+    run(peer, "create", p, "回归深色模式", "--parent", child, "--owner", peer)
+    run(
+        peer,
+        "comment",
+        assigned,
+        "--note",
+        "**移动端**已完成第一轮回归。请 @lin@example.org 确认验收范围。",
+    )
+    run(me, "pull")
+    proc = subprocess.Popen(
+        [*cmd, "serve"], env=env(me), stdout=subprocess.PIPE, text=True
+    )
+    try:
+        url = proc.stdout.readline().strip()
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("BROWSER_BIN"))
+            page = browser.new_page(
+                locale="zh-CN", viewport={"width": 1380, "height": 895}
+            )
+            page.set_default_timeout(6000)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(url)
+
+            def click(selector):
+                page.locator(selector).click()
+                page.locator("body:not([aria-busy])").wait_for()
+
+            page.on("pageerror", lambda e: print(e))
+            card = f'.card[data-id="{assigned}"]'
+            click(card)
+            note = page.locator("textarea[name=note]")
+            note.fill("交接草稿")
+            click("[data-disc=reply]")
+            body = page.locator("#commentText")
+            body.fill("已确认，详见附件。")
+            page.locator("#mention").select_option(peer)
+            page.locator("#commentFile").set_input_files(
+                {
+                    "name": "验收说明.md",
+                    "mimeType": "text/markdown",
+                    "buffer": b"# Notes",
+                }
+            )
+            click("[data-disc=send]")
+            assert page.locator(".post").count() == 2, page.locator(
+                "#discussionError"
+            ).inner_text()
+            assert note.input_value() == "交接草稿"
+            assert run(peer, "inbox")[0]["mentions"] == [peer]
+            click(".post:last-child [data-disc=emojis]")
+            click(".post:last-child .emojis [data-emoji='👍']")
+            assert page.locator("button[aria-pressed=true][data-emoji]").count() == 1
+            click(".post .linkItem")
+            page.locator("#fileBody").filter(has_text="Notes").wait_for()
+            click("#closePreview")
+            click("[data-disc=edit]")
+            body.fill("已确认，**验收说明**已附上。网页端还需验证窄屏布局。")
+            click("[data-disc=send]")
+            assert (
+                page.locator(".post:last-child .richText strong").inner_text()
+                == "验收说明"
+            )
+            body.fill("评论草稿")
+            run(peer, "comment", assigned, "--note", "好的，我来跟进窄屏布局。")
+            page.locator(".post").filter(has_text="我来跟进").wait_for(timeout=15000)
+            assert body.input_value() == "评论草稿" and note.input_value() == "交接草稿"
+            page.locator("#editor form").evaluate("(form)=>form.scrollTop=0")
+            if os.getenv("SCREENSHOTS"):
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "discussion.png")
+                )
+            click("[data-disc=tab][data-key=tree]")
+            assert page.locator(".treeNode").count() == 3
+            click(f"[data-disc=toggle][data-key='{child}']")
+            assert page.locator(".treeNode").count() == 2
+            click(f"[data-disc=toggle][data-key='{child}']")
+            page.emulate_media(color_scheme="dark")
+            page.locator("#editor form").evaluate("(form)=>form.scrollTop=0")
+            if os.getenv("SCREENSHOTS"):
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "subtasks.png")
+                )
+            page.set_viewport_size({"width": 390, "height": 844})
+            click("#mobileTab")
+            assert page.locator("#discussionTabs").is_visible()
+            assert page.evaluate(
+                "document.querySelector('#editor').scrollWidth <= document.querySelector('#editor').clientWidth"
+            )
+            click("[data-disc=tab][data-key=files]")
+            assert page.locator("#activity .linkItem").count() == 1
+            click("[data-disc=tab][data-key=log]")
+            assert "表情回应" in page.locator("#activity").inner_text()
+            click("[data-disc=tab][data-key=comments]")
+            assert body.input_value() == "评论草稿"
+            page.once("dialog", lambda d: d.accept())
+            click("[data-disc=withdraw]")
+            assert "评论已撤回" in page.locator("#activity").inner_text()
+            page.once("dialog", lambda d: d.accept())
+            click("#editor [data-op=close]")
+            click("[data-op=view][data-id=inbox]")
+            page.locator("[data-op=commentLink]").first.click()
+            page.locator(".post.highlight").wait_for()
+            assert "我来跟进" in page.locator(".post.highlight").inner_text()
+            click("#editor [data-op=close]")
+            click(f"[data-op=view][data-id='{p}']")
+            run(peer, "role", p, me, "viewer")
+            page.locator("#language").select_option("en")
+            page.locator("body:not([aria-busy])").wait_for()
+            click("[data-op=sync]")
+            page.locator(".tabs small").filter(has_text="Viewer").wait_for()
+            click(card)
+            click("#mobileTab")
+            assert not page.locator("#commentText").is_visible()
+            assert "Discussion" in page.locator("#discussionTabs").inner_text()
+            assert not errors, errors
+            browser.close()
+            print(
+                "Discussion, tree, remote updates, drafts, attachments, withdrawal and viewer mode passed"
+            )
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        check(Path(tmp))

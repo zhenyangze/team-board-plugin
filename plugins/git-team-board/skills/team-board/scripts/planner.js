@@ -45,7 +45,15 @@ const roleLabel = (key) =>
       inherit: "使用默认角色",
     }[key],
   );
-const resource = (id) => data.library.find((e) => e.id === id);
+let indexedLibrary, resourceIndex;
+function resource(id) {
+  if (!id) return;
+  if (indexedLibrary !== data.library) {
+    indexedLibrary = data.library;
+    resourceIndex = new Map(indexedLibrary.map((item) => [item.id, item]));
+  }
+  return resourceIndex.get(id);
+}
 const stageLabel = (p, s) =>
   p?.stages.join("|") === "待办|进行中|待验收|已完成" ? t(s) : s;
 const priorities = ["P0", "P1", "P2", "P3"];
@@ -196,6 +204,7 @@ async function download(id) {
 function badges(card) {
   const { priority, due, overdue } = card;
   return `<div class="badges"><span class="prio ${priority}">${esc(priorityLabel(priority))}</span>
+    ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
     ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${due ? `<span class="${overdue ? "warn" : ""}">${overdue ? t("已逾期") + " · " : ""}${esc(due)}</span>` : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
@@ -213,7 +222,7 @@ function related(card, p) {
   return (
     badges(card) +
     links(card.parent ? [card.parent] : [], "父任务") +
-    links(card.children, "子任务") +
+    links(card.children.slice(0, 5), "子任务") +
     links(card.depends_on, "前置任务") +
     links(card.dependents, "后续任务") +
     card.resources
@@ -348,10 +357,12 @@ function describePlan(e) {
 }
 function leaveDraft() {
   return (
-    !dialog.open || !dialog.dataset.dirty || confirm(t("放弃未保存的编辑？"))
+    !dialog.open ||
+    (!dialog.dataset.dirty && !hasDiscussionDraft()) ||
+    confirm(t("放弃未保存的编辑？"))
   );
 }
-dialog.addEventListener("input", () => (dialog.dataset.dirty = "1"));
+$("#editor form").addEventListener("input", () => (dialog.dataset.dirty = "1"));
 
 const ui = t;
 fetch("/en.json")
@@ -372,6 +383,7 @@ const metrics = {
   created: "创建",
   updated: "更新",
   notes: "追加记录",
+  comments: "评论",
   handoffs: "转交",
   accepted: "确认接手",
   finished: "完成任务",
@@ -419,6 +431,7 @@ async function reportView(p) {
         "created",
         "updated",
         "notes",
+        "comments",
         "handoffs",
         "accepted",
         "finished",

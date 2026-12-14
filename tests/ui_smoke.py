@@ -96,15 +96,15 @@ def test_ui(tmp):
             click("只看我的")
             assert page.locator(".card").count() == 2
             click("消息通知分组")
-            page.locator("textarea").fill("已完成验收")
+            page.locator("textarea[name=note]").fill("已完成验收")
             page.locator("select[name=stage]").select_option(label="已完成")
             click("更新任务")
             click("消息通知分组")
-            page.locator("textarea").fill("本期归档")
+            page.locator("textarea[name=note]").fill("本期归档")
             click("归档任务")
             click("归档任务")
             click("消息通知分组")
-            page.locator("textarea").fill("补充测试")
+            page.locator("textarea[name=note]").fill("补充测试")
             click("恢复任务")
             click("收件箱")
             click("标为已读")
@@ -181,7 +181,7 @@ def test_ui(tmp):
                 text in card.inner_text() for text in ("受阻", "已逾期", "P0", "资料 1")
             )
             card.click()
-            page.locator("#editor textarea").fill("未保存的验收说明")
+            page.locator("#editor textarea[name=note]").fill("未保存的验收说明")
             page.locator("#editor .linkItem").filter(has_text="guide.md").click()
             page.locator("#preview article h2").wait_for()
             if os.environ.get("SCREENSHOTS"):
@@ -190,7 +190,7 @@ def test_ui(tmp):
                 page.locator("#saveFile").click()
             assert dl.value.path().read_bytes() == doc
             page.locator("#closePreview").click()
-            assert page.locator("#editor textarea").input_value() == "未保存的验收说明"
+            assert page.locator("#editor textarea[name=note]").input_value() == "未保存的验收说明"
             click("×")
             click("成员与权限")
             click("设置成员")
