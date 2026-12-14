@@ -19,6 +19,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/": ("index.html", "text/html"),
         "/en.json": ("en.json", "application/json"),
         "/planner.js": ("planner.js", "text/javascript"),
+        "/preview.js": ("preview.js", "text/javascript"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
@@ -35,7 +36,10 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
             self.send_header("Cache-Control", "no-store")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "default-src 'self'; img-src 'self' blob: data:; media-src blob:; "
+                "style-src 'self' 'unsafe-inline'; "
+                "frame-src blob:; object-src 'none'; frame-ancestors 'none'; "
+                "base-uri 'none'; form-action 'none'",
             )
             self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
@@ -65,7 +69,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     return self.send_error(413)
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
-                    if kind == "report":
+                    if kind in ("report", "preview"):
                         self.send(json.dumps(result).encode())
                         return
                     if kind == "download":

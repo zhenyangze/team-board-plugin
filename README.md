@@ -113,11 +113,30 @@ team-board library PID
 team-board library PID --folder FOLDER_ID
 team-board library PID --task TID
 team-board change TID --resource FILE_ID --resource FOLDER_ID --note "补充设计文档"
+team-board preview FILE_ID
 team-board download FILE_ID --output ./spec-copy.pdf
 team-board change TID --clear-resources --note "解除关联，资料仍保留"
 ```
 
 创建文件夹和上传文件后用返回的 `id` 代替 FOLDER_ID 和 FILE_ID。`--task` 仅列出任务直接关联的文件和文件夹，用 `--folder` 查看文件夹下一层。查询资料、下载、查角色时可加 `--cached` 仅读本机缓存。
+
+### 右侧预览与下载
+
+在「资料库」点「预览」，或在任务详情中点已关联的文件或文件夹。右侧栏内可逐级浏览文件夹、返回上级、下载原件。关闭侧栏或按 Esc 回到任务，保留未提交的交接草稿。只读成员同样能预览及下载。
+
+| 文件 | 预览方式 |
+| --- | --- |
+| HTML、HTM | 切换静态页面与源码。隔离预览保留内联样式和部分内嵌图片，禁用脚本、外部资源和交互跳转 |
+| MP4、M4V、WebM、MOV、OGV | 浏览器播放器，手动播放、暂停和拖动进度 |
+| MP3、WAV、M4A、AAC、OGG、Opus、FLAC、WebA | 浏览器音频控件 |
+| PNG、JPEG、WebP、GIF、AVIF、BMP、PDF | 图片或浏览器内置 PDF 阅读器 |
+| Markdown、文本、代码、JSON、日志 | 简单 Markdown 排版或纯文本，HTML 以外的代码按原文展示 |
+| CSV、TSV、XLSX | 表格最多 150 行 × 32 列，XLSX 取编号最小的工作表，读取已存值 |
+| DOCX、PPTX | 段落文本，幻灯片最多 40 页。省略图表及复杂排版 |
+
+预览在本机处理。文本和 HTML 最多读取开头 128 KiB，Office 只解析合计 4 MiB 以内的相关 XML。浏览器支持的音视频编码和 PDF 能力各有不同，无法预览时可下载原件。音视频按需读取整个文件，仍受单文件 20 MiB 限制。
+
+命令行 `team-board preview FILE_ID [--cached]` 返回文本、HTML 源码或表格 JSON，`truncated` 表示截断。图片、PDF、音视频等需要图形界面的格式会返回 `kind=unsupported`，可用 `download` 保存。
 
 ## 项目报表
 
@@ -143,3 +162,4 @@ team-board report PID --csv > team-report.csv
 ## 开发验证
 
 在源码的 codex-plugins 目录运行  `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
+侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。

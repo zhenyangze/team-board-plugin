@@ -87,8 +87,8 @@ def test_ui(tmp):
 
             def click(text):
                 (
-                    page.locator("dialog")
-                    if page.locator("dialog").is_visible()
+                    page.locator("#editor")
+                    if page.locator("#editor").is_visible()
                     else page
                 ).get_by_text(text, exact=True).first.click()
                 page.locator("body:not([aria-busy])").wait_for()
@@ -143,14 +143,24 @@ def test_ui(tmp):
             click("保存")
             click("打开")
             click("上传文件")
+            doc = (
+                "# 新成员验收指南\n\n请在测试项目里验证以下操作。\n\n"
+                "## 权限检查\n\n- 选择成员角色并认领一项任务\n- 切换为只读后检查下载功能\n\n"
+                "## 交接记录\n\n确认交接时包含任务编号、验收结论与下一步。\n\n"
+                "```\nteam-board show --mine\n```"
+            ).encode()
             page.locator("input[type=file]").set_input_files(
-                {"name": "guide.md", "mimeType": "text/markdown", "buffer": b"launch"}
+                {"name": "guide.md", "mimeType": "text/markdown", "buffer": doc}
             )
             click("保存")
-            page.locator("dialog").wait_for(state="hidden")
+            page.locator("#editor").wait_for(state="hidden")
             with page.expect_download() as dl:
                 click("下载")
-            assert dl.value.path().read_bytes() == b"launch"
+            assert dl.value.path().read_bytes() == doc
+            click("预览")
+            page.locator("#preview article h2").wait_for()
+            page.keyboard.press("Escape")
+            page.locator("#preview").wait_for(state="hidden")
             click("看板")
             click("成员筛选器")
             click("＋ 添加子任务")
@@ -171,7 +181,16 @@ def test_ui(tmp):
                 text in card.inner_text() for text in ("受阻", "已逾期", "P0", "资料 1")
             )
             card.click()
-            page.locator("dialog .linkItem").filter(has_text="guide.md").wait_for()
+            page.locator("#editor textarea").fill("未保存的验收说明")
+            page.locator("#editor .linkItem").filter(has_text="guide.md").click()
+            page.locator("#preview article h2").wait_for()
+            if os.environ.get("SCREENSHOTS"):
+                page.screenshot(path=str(Path(os.environ["SCREENSHOTS"]) / "preview.png"))
+            with page.expect_download() as dl:
+                page.locator("#saveFile").click()
+            assert dl.value.path().read_bytes() == doc
+            page.locator("#closePreview").click()
+            assert page.locator("#editor textarea").input_value() == "未保存的验收说明"
             click("×")
             click("成员与权限")
             click("设置成员")

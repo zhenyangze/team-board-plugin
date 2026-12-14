@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/board.css" />
     <script src="/board.js" defer></script>
     <script src="/planner.js" defer></script>
+    <script src="/preview.js" defer></script>
   </head>
   <body>
     <aside>
@@ -28,7 +29,7 @@
       </header>
       <section id="page"></section>
     </main>
-    <dialog>
+    <dialog id="editor">
       <form>
         <div class="between">
           <h2 id="heading"></h2>
@@ -38,6 +39,21 @@
         <div id="error" role="alert"></div>
         <div id="actions"></div>
       </form>
+    </dialog>
+    <dialog id="preview" aria-labelledby="fileTitle">
+      <div class="between previewBar">
+        <button id="previewBack" type="button" hidden>←</button>
+        <div class="previewHeading">
+          <small id="fileKind"></small>
+          <h2 id="fileTitle"></h2>
+        </div>
+        <button id="saveFile" class="primary" type="button"></button>
+        <button id="closePreview" type="button">×</button>
+      </div>
+      <div id="fileMeta"></div>
+      <div id="fileModes" class="row"></div>
+      <div id="fileBody"></div>
+      <div id="fileStatus" role="status"></div>
     </dialog>
     <div id="toast" role="status"></div>
   </body>

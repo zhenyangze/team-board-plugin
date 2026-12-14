@@ -610,9 +610,20 @@ def dispatch(kind: str, fields: dict) -> dict:
         require(fields["revision"] == head, "本地看板已变化，请刷新后重试")
     if kind == "report":
         return reports.build(git, head, overview(head, identity(), True), fields)
-    if kind == "download":
-        return library.download(
-            head, overview(head, identity(), False)["library"], fields["resource"], git
+    if kind in ("download", "preview"):
+        items = overview(head, identity(), False)["library"]
+        rid = fields["resource"]
+        content = library.download(head, items, rid, git)
+        if kind == "download":
+            return content
+        import preview
+
+        item = next(e for e in items if e["id"] == rid)
+        return dict(
+            id=rid,
+            name=item["name"],
+            size=len(content),
+            **preview.render(item["name"], content),
         )
     if kind == "detail":
         return {"history": history_for(head, fields["task"])}
@@ -768,8 +779,10 @@ def main() -> None:
     get = commands.add_parser("download")
     get.add_argument("resource")
     get.add_argument("--output", type=Path, required=True)
+    preview = commands.add_parser("preview")
+    preview.add_argument("resource")
     show = commands.add_parser("show")
-    for read in (show, inbox, commands.choices["library"], get, roles):
+    for read in (show, inbox, commands.choices["library"], get, roles, preview):
         read.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     show.add_argument("--archived", action="store_true")
     show.add_argument("--mine", action="store_true")
@@ -850,7 +863,15 @@ def main() -> None:
 
         serve(snapshot, action, open_browser=args.command == "ui")
         return
-    read_commands = ("show", "inbox", "library", "download", "report", "roles")
+    read_commands = (
+        "show",
+        "inbox",
+        "library",
+        "download",
+        "preview",
+        "report",
+        "roles",
+    )
     if REPO and (
         (args.command in read_commands and not args.cached)
         or args.command in library.KINDS
@@ -877,6 +898,8 @@ def main() -> None:
         if args.csv:
             print(reports.export(result), end="")
             return
+    elif args.command == "preview":
+        result = action("preview", {"resource": args.resource})
     elif args.command == "download":
         content = action("download", {"resource": args.resource})
         with args.output.open("xb") as f:

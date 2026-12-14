@@ -33,7 +33,7 @@ const avatar = (s) =>
   `<span class="avatar">${esc((s || "·").slice(0, 1).toUpperCase())}</span>`;
 const person = (s) =>
   `<div class="person" title="${esc(s)}">${avatar(s)}<span class="mail">${esc(s.split("@")[0] || ui("待认领"))}</span></div>`;
-const dialog = $("dialog");
+const dialog = $("#editor");
 let archivedMail = false,
   limit = 30;
 let data,
@@ -646,13 +646,8 @@ document.addEventListener("click", (e) => {
     case "download":
       download(id);
       break;
-    case "linkedFolder":
-      if (!leaveDraft()) return;
-      dialog.close();
-      view = resource(id).project;
-      panel = "library";
-      folder = id;
-      render();
+    case "preview":
+      previewFile(id);
       break;
     case "subtask":
       if (leaveDraft()) createTask(project(task(id).project), id);

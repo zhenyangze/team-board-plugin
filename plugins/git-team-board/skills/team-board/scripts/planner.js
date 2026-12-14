@@ -138,7 +138,7 @@ function libraryView(p) {
           (
             e,
           ) => `<div class="entry between"><div><h3>${esc(e.name)}</h3><small>${e.kind === "mkdir" ? t("文件夹") : sizeText(e.size)} · ${esc(e.author)} · ${when(e)} · #${e.id}</small></div>
-    ${e.kind === "mkdir" ? btn("folder", t("打开"), e.id) : btn("download", t("下载"), e.id)}</div>`,
+    ${e.kind === "mkdir" ? btn("folder", t("打开"), e.id) : '<div class="row">' + btn("preview", t("预览"), e.id) + btn("download", t("下载"), e.id) + "</div>"}</div>`,
         )
         .join("") || '<div class="empty">' + t("此文件夹为空") + "</div>"
     }`;
@@ -162,18 +162,23 @@ function addItem(op) {
     t("保存"),
   );
 }
+async function fileRequest(id, kind, signal) {
+  const response = await fetch("/api", {
+    method: "POST",
+    signal,
+    headers: { "X-Board": token, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind,
+      connection: data.connection,
+      resource: id,
+    }),
+  });
+  if (!response.ok) throw Error((await response.json()).error);
+  return response;
+}
 async function download(id) {
   try {
-    const response = await fetch("/api", {
-      method: "POST",
-      headers: { "X-Board": token, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        kind: "download",
-        connection: data.connection,
-        resource: id,
-      }),
-    });
-    if (!response.ok) throw Error((await response.json()).error);
+    const response = await fileRequest(id, "download");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await response.blob());
     link.download = resource(id).name;
@@ -182,7 +187,9 @@ async function download(id) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
   } catch (err) {
-    if (dialog.open) $("#error").textContent = serverMessage(err.message);
+    if ($("#preview").open)
+      $("#fileStatus").textContent = serverMessage(err.message);
+    else if (dialog.open) $("#error").textContent = serverMessage(err.message);
     else toast(serverMessage(err.message));
   }
 }
@@ -213,8 +220,9 @@ function related(card, p) {
         const r = resource(id);
         return r
           ? btn(
-              r.kind === "mkdir" ? "linkedFolder" : "download",
-              esc(pathLabel(r)),
+              "preview",
+              (r.kind === "mkdir" ? icon("project") : t("预览") + " · ") +
+                esc(pathLabel(r)),
               id,
               "linkItem",
             )

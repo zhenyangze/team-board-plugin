@@ -68,6 +68,7 @@ COMMANDS = {
     "mkdir": "新建文件夹",
     "upload": "上传文件",
     "download": "下载文件",
+    "preview": "预览文本或表格",
     "message": "发消息",
     "inbox": "收件箱",
     "file": "归档消息",

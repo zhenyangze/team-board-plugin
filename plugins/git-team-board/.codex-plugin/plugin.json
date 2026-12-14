@@ -1,7 +1,7 @@
 {
   "name": "git-team-board",
   "description": "通过 Git 同步团队看板、子任务、交接记录和资料库，按成员查看工作量与项目报表。支持简体中文和英文。",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "interface": {
     "displayName": "Git 团队看板",
     "shortDescription": "按项目分配任务，用 Git 同步进度和交接记录",
