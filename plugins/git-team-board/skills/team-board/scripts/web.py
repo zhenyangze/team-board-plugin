@@ -99,7 +99,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     updater.schedule()
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
-                    if kind in ("report", "preview", "density"):
+                    if kind in ("report", "preview", "density", "brief"):
                         self.send(json.dumps(result).encode())
                         return
                     if kind == "download":

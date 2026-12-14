@@ -183,6 +183,9 @@ def arguments(commands) -> None:
         cmd.add_argument("--notify", action="append")
         cmd.add_argument("--expected", action="append", help="核对任务状态版本，可重复")
     cmd = commands.add_parser("context")
+    cmd.add_argument(
+        "--prompt", action="store_true", help="输出可粘贴给 Agent 的纯文本上下文"
+    )
     cmd.add_argument("task")
     cmd.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     cmd.add_argument(

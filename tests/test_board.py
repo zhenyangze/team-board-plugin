@@ -383,6 +383,88 @@ class BoardTest(unittest.TestCase):
             started["id"],
         )
 
+    def test_portable_agent_prompt(self):
+        folder = self.call("a", "mkdir", self.project, "接口说明")["id"]
+        child = self.call(
+            "a", "create", self.project, "补充单测", "--parent", self.task
+        )["id"]
+        dependency = self.call("a", "create", self.project, "核对接口")["id"]
+        self.call(
+            "a",
+            "change",
+            self.task,
+            "--depends-on",
+            dependency,
+            "--resource",
+            folder,
+            "--note",
+            "接口未就绪",
+            "--priority",
+            "P1",
+            "--due",
+            "2027-05-03",
+        )
+        path = self.root / "验收.md"
+        path.write_text("only in original")
+        first = self.call(
+            "a", "comment", self.task, "--note", "旧意见", "--file", path
+        )["id"]
+        self.call("a", "edit-comment", self.task, first, "--note", "保留新意见")
+        second = self.call("a", "comment", self.task, "--note", "已撤销的文字")["id"]
+        self.call("a", "withdraw", self.task, second)
+        self.call("a", "note", self.task, "--note", "access_token=private_fixture")
+        before = self.call("a", "context", self.task)
+
+        def read(lang):
+            return subprocess.check_output(
+                [
+                    sys.executable,
+                    "-B",
+                    SCRIPT,
+                    "--lang",
+                    lang,
+                    "context",
+                    self.task,
+                    "--prompt",
+                    "--cached",
+                ],
+                env={**os.environ, "GIT_TEAM_BOARD_HOME": str(self.root / "a")},
+                text=True,
+            )
+
+        prompt = read("zh-CN")
+        for term in (
+            self.task,
+            self.project,
+            "验收搜索",
+            "P1",
+            "2027-05-03",
+            "受阻",
+            child,
+            dependency,
+            folder,
+            "接口说明",
+            "验收.md",
+            "保留新意见",
+            "接口未就绪",
+            "b@team.test",
+        ):
+            self.assertIn(term, prompt)
+        for term in (
+            "已撤销的文字",
+            "旧意见",
+            "only in original",
+            "private_fixture",
+            str(self.root),
+        ):
+            self.assertNotIn(term, prompt)
+        self.assertIn("Assignee", read("en"))
+        self.assertEqual(
+            before["revision"], self.call("a", "show", "--cached")["revision"]
+        )
+        self.call("a", "archive", self.task, "--note", "验收历史")
+        self.assertIn("已归档", read("zh-CN"))
+
     def test_delivery_and_recovery(self):
         t = self.task
         self.git(

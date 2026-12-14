@@ -7,6 +7,7 @@ const esc = (v) =>
     .replaceAll('"', "&quot;");
 const token = location.hash.slice(1);
 const icons = {
+  copy: "M9 8h11v13H9zM5 16H4V3h11v1",
   find: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   newFolder: "M2 6V4h7l3 3h10v13H2V6M9 13h6m-3-3v6",
   upload: "M4 15v5h16v-5M12 16V3M6 9l6-6 6 6",
@@ -397,6 +398,81 @@ function densityControl() {
     .join("")}</div>`;
 }
 
+function copyButton(id, detail = false) {
+  const label = ui("复制上下文");
+  return `<button type="button" data-op="copyContext" data-id="${esc(id)}" class="copyContext" title="${label}" aria-label="${label}">${icon("copy")}${detail ? "<span>" + label + "</span>" : ""}</button>`;
+}
+
+let copying = false;
+async function copyContext(id, button) {
+  if (copying) return;
+  copying = true;
+  button.disabled = true;
+  const source = fetch("/api", {
+    method: "POST",
+    headers: { "X-Board": token, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      kind: "brief",
+      task: id,
+      connection: data.connection,
+      lang: locale,
+    }),
+  }).then(async (response) => {
+    const result = await response.json();
+    if (!response.ok || !result.text)
+      throw Error(result.error || ui("复制失败，请刷新后重试"));
+    return result.text;
+  });
+  try {
+    // Queue the promise during the click so WebKit still has user activation.
+    try {
+      if (window.ClipboardItem && navigator.clipboard?.write) {
+        const blob = source.then(
+          (text) => new Blob([text], { type: "text/plain" }),
+        );
+        await navigator.clipboard.write([
+          new ClipboardItem({ "text/plain": blob }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(await source);
+      }
+    } catch {
+      const text = await source;
+      const box = $("#copyDialog");
+      $("#copyInfo").textContent = ui("无法自动复制，请手动复制选中的内容");
+      const input = box.querySelector("textarea"),
+        close = box.querySelector("button");
+      input.value = text;
+      close.textContent = ui("关闭");
+      close.onclick = () => box.close();
+      box.onclose = () => {
+        input.value = "";
+      };
+      box.showModal();
+      input.focus();
+      input.select();
+      return;
+    }
+    if (!dialog.open) toast(ui("上下文已复制，可粘贴给 Agent"));
+    const label = button.querySelector("span");
+    if (label) label.textContent = ui("已复制");
+    button.classList.add("copied");
+    setTimeout(() => {
+      button.classList.remove("copied");
+      if (label) label.textContent = ui("复制上下文");
+    }, 2000);
+  } catch (error) {
+    const message = serverMessage(
+      error.message || ui("复制失败，请刷新后重试"),
+    );
+    if (dialog.open) $("#error").textContent = message;
+    else toast(message);
+  } finally {
+    copying = false;
+    button.disabled = false;
+  }
+}
+
 function compactCard(t) {
   const { priority, due, overdue } = t;
   const date = due?.slice(0, 4) === data.today.slice(0, 4) ? due.slice(5) : due;
@@ -439,7 +515,9 @@ function appendLane(button, index) {
     "beforebegin",
     items.slice(start, end).map(lanesState.card).join(""),
   );
-  button.parentElement.children[start]?.focus({ preventScroll: true });
+  button.parentElement.children[start]
+    ?.querySelector(".card")
+    ?.focus({ preventScroll: true });
   if (end >= items.length) button.remove();
   else button.textContent = moreLabel(items.length - end);
 }
@@ -507,7 +585,7 @@ function cards() {
           .toLowerCase()
           .includes(needle)),
   );
-  const card =
+  const cardContent =
     p && data.density !== "standard"
       ? compactCard
       : (t) => {
@@ -525,6 +603,8 @@ function cards() {
             "card",
           );
         };
+  const card = (t) =>
+    `<div class="taskTile" data-id="${esc(t.id)}">${cardContent(t)}${copyButton(t.id)}</div>`;
   const columns = p
     ? p.stages
     : view === "archive"
@@ -685,7 +765,7 @@ function taskForm(id, records) {
     : "";
   const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<small>${esc(p.name)} · #${id}</small><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${description ? `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>` : ""}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
+  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}${description ? `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>` : ""}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
   const info =
     "<small>" +
     ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
@@ -889,6 +969,9 @@ document.addEventListener("click", (e) => {
       limit = 30;
       if (id === "archive") api("show");
       else render();
+      break;
+    case "copyContext":
+      copyContext(id, b);
       break;
     case "density":
       if (id !== data.density) api("density", { density: id });

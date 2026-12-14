@@ -1298,3 +1298,63 @@ th {
     flex: 1 0 170px;
   }
 }
+
+.taskTile {
+  position: relative;
+  display: flow-root;
+}
+button.copyContext,
+dialog button.copyContext {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--green);
+}
+.taskTile .copyContext {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+.copyContext svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.taskTile .copyContext:hover,
+.copyContext.copied {
+  color: var(--green);
+  background: var(--lib-hover);
+}
+.taskTile .card > .between:first-child {
+  padding-right: 24px;
+}
+.compact .taskTile .copyContext {
+  top: 5px;
+  right: 5px;
+}
+.compact .cardTitle {
+  padding-right: 23px;
+}
+.taskIdentity {
+  flex-wrap: wrap;
+}
+#copyDialog textarea {
+  width: 100%;
+  margin: 16px 0;
+  font-size: 13px;
+}
+#copyDialog button {
+  float: right;
+}

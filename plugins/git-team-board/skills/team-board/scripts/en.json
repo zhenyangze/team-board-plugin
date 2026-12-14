@@ -515,5 +515,12 @@
   "操作": "Actions",
   "上一页": "Prev",
   "下一页": "Next",
-  "页码": "Page"
+  "页码": "Page",
+  "复制上下文": "Copy context",
+  "上下文已复制，可粘贴给 Agent": "Context copied. Paste it into your agent.",
+  "无法自动复制，请手动复制选中的内容": "Clipboard unavailable. Copy the selected text manually.",
+  "输出可粘贴给 Agent 的纯文本上下文": "Print plain text to paste into an agent",
+  "复制上下文与文件校验或导出需分别执行": "Run --prompt separately from file verification or export",
+  "已复制": "Copied",
+  "复制失败，请刷新后重试": "Copy failed. Refresh and try again."
 }

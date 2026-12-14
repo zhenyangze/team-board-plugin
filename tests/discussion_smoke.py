@@ -87,9 +87,22 @@ def check(tmp):
 
             page.on("pageerror", lambda e: print(e))
             card = f'.card[data-id="{assigned}"]'
+            page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+            click(f'.copyContext[data-id="{assigned}"]')
+            page.locator(".copyContext.copied").wait_for()
+            assert not page.locator("#editor").is_visible()
+            prompt = page.evaluate("navigator.clipboard.readText()")
+            assert all(
+                term in prompt
+                for term in [assigned, child, "核对发布清单", "第一轮回归", "P1"]
+            )
             click(card)
             note = page.locator("textarea[name=note]")
             note.fill("交接草稿")
+            click("#editor .copyContext")
+            page.locator("#editor .copied").wait_for()
+            assert page.evaluate("navigator.clipboard.readText()") == prompt
+            assert note.input_value() == "交接草稿"
             click("[data-disc=reply]")
             body = page.locator("#commentText")
             body.fill("已确认，详见附件。")
@@ -193,6 +206,13 @@ def check(tmp):
             assert run(peer, "context", deliverable)["task"]["completed"]
             click(delivery_card)
             assert "32 项通过" in page.locator(".deliveryEvidence").inner_text()
+            click("#editor .copyContext")
+            page.locator("#editor .copied").wait_for()
+            copied = page.evaluate("navigator.clipboard.readText()")
+            assert all(
+                term in copied
+                for term in ["32 项通过", "abc1234", "测试记录.md", "发布清单.md"]
+            )
             assert page.locator(".deliveryEvidence .linkItem").count() == 2
             if os.getenv("SCREENSHOTS"):
                 page.screenshot(
@@ -273,6 +293,19 @@ def check(tmp):
             page.locator("body:not([aria-busy])").wait_for()
             click("[data-op=sync]")
             page.locator(".tabs small").filter(has_text="Viewer").wait_for()
+            page.evaluate(
+                "Object.defineProperty(navigator,'clipboard',{value:undefined})"
+            )
+            click(f'.copyContext[data-id="{assigned}"]')
+            page.locator("#copyDialog[open]").wait_for()
+            manual = page.locator("#copyDialog textarea")
+            assert (
+                "Assignee" in manual.input_value() and assigned in manual.input_value()
+            )
+            assert manual.evaluate(
+                "el=>el.selectionEnd===el.value.length && el.selectionStart===0"
+            )
+            click("#copyDialog button")
             click(card)
             click("#mobileTab")
             assert not page.locator("#commentText").is_visible()

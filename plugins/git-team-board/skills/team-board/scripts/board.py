@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import brief
 import collaboration
 import discussion
 import delivery
@@ -845,6 +846,16 @@ def action(kind: str, fields: dict) -> dict:
         return dispatch(kind, fields)
 
 
+def task_context(head: str, tid: str):
+    history = history_for(head, tid)
+    view = overview(head, identity(), False)
+    if any(t["id"] == tid for t in view["archived_links"]):
+        view = overview(head, identity(), True)
+    result = delivery.context(view, tid, discussion.detail(history))
+    result.update(me=identity(), revision=head, pending=head != ref(TRACK))
+    return result, view
+
+
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
     # A CLI handoff should not silently supersede a teammate's new assignment.
@@ -909,6 +920,9 @@ def dispatch(kind: str, fields: dict) -> dict:
             size=len(content),
             **preview.render(item["name"], content),
         )
+    if kind == "brief":
+        ctx, _ = task_context(head, fields["task"])
+        return dict(text=brief.prompt(ctx, fields.get("lang", LANG)))
     if kind == "detail":
         return discussion.detail(history_for(head, fields["task"]))
     if kind == "mail":
@@ -1267,12 +1281,14 @@ def main() -> None:
     if args.command == "context":
         require(not args.output or args.with_files, "指定下载目录时请使用 --with-files")
         head = ref(LOCAL)
-        history = history_for(head, args.task)
-        view = overview(head, identity(), False)
-        if any(t["id"] == args.task for t in view["archived_links"]):
-            view = overview(head, identity(), True)
-        result = delivery.context(view, args.task, discussion.detail(history))
-        result.update(me=identity(), revision=head, pending=head != ref(TRACK))
+        result, view = task_context(head, args.task)
+        if args.prompt:
+            require(
+                not (args.verify_files or args.with_files),
+                "复制上下文与文件校验或导出需分别执行",
+            )
+            print(brief.prompt(result, LANG))
+            return
         if args.verify_files or args.with_files:
             require(
                 not result["missing_resources"],
