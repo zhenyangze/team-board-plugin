@@ -14,7 +14,7 @@ function attachmentInput(label) {
 function taskFilesForm() {
   return `<div id="deliveryPanel">
     ${attachmentInput("任务附件")}
-    <small>${ui("与任务一起提交到项目资料库，仓库成员可查看。")}</small>
+    <small>${ui("保存建单时的文件副本。同步后，仓库成员可在其他电脑下载，原文件的改动不会自动同步。")}</small>
   </div>`;
 }
 function deliveryForm() {

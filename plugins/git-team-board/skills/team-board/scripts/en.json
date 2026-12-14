@@ -471,6 +471,11 @@
   "插件正在更新，请稍后重试": "Plugin update in progress. Try again later.",
   "任务附件": "Task attachments",
   "任务附件，可重复": "Task attachment, repeat for each file",
-  "与任务一起提交到项目资料库，仓库成员可查看。": "Saved to the project library with this task. Repository readers can see these files.",
-  "无效的附件": "Invalid attachment."
+  "无效的附件": "Invalid attachment.",
+  "文件内容校验失败": "File integrity check failed",
+  "读取期间文件发生变化，请重新选择": "The file changed while being read. Select it again.",
+  "无法读取任务附件": "Cannot read task attachment",
+  "校验任务关联文件，无需导出": "Verify linked task files without exporting them",
+  "任务关联资料缺失": "Linked task resources missing",
+  "保存建单时的文件副本。同步后，仓库成员可在其他电脑下载，原文件的改动不会自动同步。": "Saves a copy when you create the task. After sync, repository readers can download it on any device. Later local edits stay local."
 }

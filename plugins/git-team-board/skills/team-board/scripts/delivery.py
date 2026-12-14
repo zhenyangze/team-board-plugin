@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
 import secrets
 import shutil
@@ -54,7 +55,53 @@ def local_bytes(path: Path, limit: int) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError("仅可交付普通文件")
     with path.open("rb") as stream:
-        return stream.read(limit + 1)
+        before = os.fstat(stream.fileno())
+        data = stream.read(limit + 1)
+        after = os.fstat(stream.fileno())
+    if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+        raise ValueError("读取期间文件发生变化，请重新选择 · " + path.name)
+    return data
+
+
+def capture_inputs(fields: dict, folder: Path) -> dict:
+    """Freeze CLI task inputs before waiting for the board lock or a remote pull."""
+    copies = []
+    paths = {}
+    for index, supplied in enumerate(fields["files"]):
+        path = supplied.expanduser() if str(supplied).startswith("~/") else supplied
+        try:
+            content = local_bytes(path, library.LIMIT)
+        except (ValueError, OSError) as exc:
+            message = str(exc) if isinstance(exc, ValueError) else "无法读取任务附件"
+            raise ValueError(f"{message} · {path.name}") from None
+        if len(content) > library.LIMIT:
+            raise ValueError("单文件上限为 20 MiB · " + path.name)
+        check_content(content)
+        copy = folder / str(index) / path.name
+        copy.parent.mkdir()
+        copy.write_bytes(content)
+        copies.append(copy)
+        # Only substitute paths explicitly bound via --file. Never open paths from prose.
+        aliases = {path.absolute(), path.resolve()}
+        # macOS reports a physical cwd under /private for /tmp and /var.
+        for prefix in ("/tmp", "/var"):
+            physical = Path(prefix).resolve()
+            if physical != Path(prefix):
+                for alias in tuple(aliases):
+                    if alias.is_relative_to(physical):
+                        aliases.add(Path(prefix) / alias.relative_to(physical))
+        for absolute in aliases:
+            for ref in (str(absolute), absolute.as_uri(), "file://" + str(absolute)):
+                paths[ref] = path.name
+            if absolute.is_relative_to(Path.home()):
+                paths["~/" + str(absolute.relative_to(Path.home()))] = path.name
+    refs = "|".join(re.escape(x) for x in sorted(paths, key=len, reverse=True))
+    match = re.compile(r"(?<![A-Za-z0-9_./])(?:" + refs + r")(?![A-Za-z0-9_/-]|\.\w)")
+    result = dict(fields, files=copies)
+    for key in ("title", "note"):
+        if key in fields:
+            result[key] = match.sub(lambda m: paths[m[0]], fields[key])
+    return result
 
 
 def commit_ids(values: list) -> list:
@@ -138,6 +185,9 @@ def arguments(commands) -> None:
     cmd = commands.add_parser("context")
     cmd.add_argument("task")
     cmd.add_argument("--cached", action="store_true", help="仅读取本地缓存")
+    cmd.add_argument(
+        "--verify-files", action="store_true", help="校验任务关联文件，无需导出"
+    )
     cmd.add_argument("--with-files", action="store_true", help="下载关联文件到新目录")
     cmd.add_argument("--output", type=Path, help="指定新的下载目录")
 
@@ -232,10 +282,11 @@ def context(view: dict, tid: str, detail: dict) -> dict:
     for record in history:
         linked.update(record.get("delivery", {}).get("attachments", []))
     resources = [
-        {k: r[k] for k in ("id", "name", "kind", "size", "folder") if k in r}
+        {k: r[k] for k in ("id", "name", "kind", "size", "folder", "sha256") if k in r}
         for r in view["library"]
         if r["id"] in linked and r["project"] == project["id"]
     ]
+    missing = sorted(linked.difference(r["id"] for r in resources))
     related = [
         {
             k: index[key].get(k)
@@ -256,8 +307,20 @@ def context(view: dict, tid: str, detail: dict) -> dict:
         description=history[0]["note"],
         related=related,
         resources=resources,
+        missing_resources=missing,
         **detail,
     )
+
+
+def verified_files(head, items, resources, git):
+    """Verify the committed bytes one file at a time, including legacy uploads."""
+    index = {e["id"]: e for e in items}
+    for item in resources:
+        if item["kind"] == "upload":
+            rid = item["id"]
+            content = library.download(head, [index[rid]], rid, git)
+            item["verified"] = True
+            yield item, content
 
 
 def export(head, items, resources, output, tid, git) -> Path:
@@ -267,9 +330,7 @@ def export(head, items, resources, output, tid, git) -> Path:
     else:
         output = Path(tempfile.mkdtemp(prefix=f"team-board-{tid}-", dir=Path.cwd()))
     try:
-        for item in resources:
-            if item["kind"] != "upload":
-                continue
+        for item, content in verified_files(head, items, resources, git):
             name = item["name"]
             if not re.fullmatch(r"[^/\\\x00-\x1f]+", name) or not re.fullmatch(
                 "[0-9a-f]{16}", item["id"]
@@ -280,7 +341,7 @@ def export(head, items, resources, output, tid, git) -> Path:
                 name = name[1:]
             dest = output / (item["id"] + "-" + name)
             with dest.open("xb") as stream:
-                stream.write(library.download(head, items, item["id"], git))
+                stream.write(content)
             item["path"] = str(dest.resolve())
     except Exception:
         shutil.rmtree(output)

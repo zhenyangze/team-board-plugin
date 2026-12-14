@@ -1,5 +1,6 @@
 """Exercise the installed command boundary against real, disposable Git repositories."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -41,6 +42,56 @@ class BoardTest(unittest.TestCase):
             "验收搜索",
         )["id"]
         self.call("b", "pull")
+
+    def test_portable_task_inputs_after_move_and_new_machine(self):
+        source = self.root / "client data"
+        source.mkdir()
+        brief = source / "报价 清单.csv"
+        draft = self.root / "code" / "spec.md"
+        brief.write_bytes(b"item,amount\nA,10")
+        draft.write_bytes(b"first version")
+        originals = {p.name: p.read_bytes() for p in [brief, draft]}
+        saved = self.call(
+            "a",
+            "create",
+            self.project,
+            "Check " + str(brief),
+            "--note",
+            f"Use {brief.as_uri()} and {draft}.",
+            "--file",
+            brief,
+            "--file",
+            "spec.md",
+            "--owner",
+            "b@team.test",
+        )
+        self.assertTrue(saved["synced"])
+        self.assertEqual(
+            [f["sha256"] for f in saved["files"]],
+            [hashlib.sha256(data).hexdigest() for data in originals.values()],
+        )
+        source.rename(self.root / "moved")
+        draft.write_bytes(b"other version")
+        self.configure("fresh", "b@team.test")
+        tid = saved["id"]
+        result = self.call("fresh", "context", tid, "--verify-files")
+        self.assertEqual(result["description"], "Use 报价 清单.csv and spec.md.")
+        self.assertEqual(result["task"]["title"], "Check 报价 清单.csv")
+        self.assertNotIn(str(self.root), json.dumps(result, ensure_ascii=False))
+        self.assertEqual(set(result["verified_files"]), set(saved["attachments"]))
+        self.assertEqual(result["missing_resources"], [])
+        self.assertTrue(
+            all(i["verified"] and "path" not in i for i in result["resources"])
+        )
+        output = self.root / "restored"
+        view = self.call(
+            "fresh", "context", tid, "--cached", "--with-files", "--output", output
+        )
+        self.assertEqual(
+            {r["name"]: Path(r["path"]).read_bytes() for r in view["resources"]},
+            originals,
+        )
+        self.assertEqual(draft.read_bytes(), b"other version")
 
     def test_create_task_files_and_repair(self):
         image = SCRIPT.parents[5] / "docs/screenshots/zh-CN/board-light.png"
@@ -144,6 +195,7 @@ class BoardTest(unittest.TestCase):
         self.remote.rename(offline)
         saved = self.call("a", "create", self.project, "offline", "--file", valid)
         self.assertFalse(saved["synced"])
+        valid.unlink()
         offline.rename(self.remote)
         self.assertTrue(self.call("a", "sync")["synced"])
         current = self.call("b", "context", saved["id"])

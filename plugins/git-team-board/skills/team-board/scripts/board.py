@@ -20,6 +20,7 @@ import storage
 import re
 import secrets
 import subprocess
+import tempfile
 import sys
 from datetime import date, datetime, timezone
 from functools import lru_cache
@@ -659,7 +660,10 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
         receipt.update(
             task=event.get("task", key),
             attachments=[item["id"] for item in uploads],
-            files=[{k: item[k] for k in ("id", "name", "size")} for item in uploads],
+            files=[
+                {k: item[k] for k in ("id", "name", "size", "sha256")}
+                for item in uploads
+            ],
         )
     if receipt is not None and operation in delivery.WRITES:
         if operation == "progress":
@@ -1248,6 +1252,18 @@ def main() -> None:
             view = overview(head, identity(), True)
         result = delivery.context(view, args.task, discussion.detail(history))
         result.update(me=identity(), revision=head, pending=head != ref(TRACK))
+        if args.verify_files or args.with_files:
+            require(
+                not result["missing_resources"],
+                "任务关联资料缺失 · " + ", ".join(result["missing_resources"]),
+            )
+        if args.verify_files and not args.with_files:
+            result["verified_files"] = [
+                item["id"]
+                for item, _ in delivery.verified_files(
+                    head, view["library"], result["resources"], git
+                )
+            ]
         if args.with_files:
             result["directory"] = str(
                 delivery.export(
@@ -1259,6 +1275,9 @@ def main() -> None:
                     git,
                 )
             )
+            result["verified_files"] = [
+                r["id"] for r in result["resources"] if r.get("verified")
+            ]
     elif args.command == "comments":
         result = discussion.project(history_for(ref(LOCAL), args.task))
         result = list(result.values())
@@ -1335,12 +1354,18 @@ def main() -> None:
                 discussion.detail(history_for(result["revision"], args.task))
             )
     else:
-        result = action(
-            args.command,
+        fields = (
             delivery.cli_fields(args)
             if args.command in delivery.WRITES
-            else {k: v for k, v in vars(args).items() if v is not None},
+            else {k: v for k, v in vars(args).items() if v is not None}
         )
+        if args.command in ("create", "change") and args.files:
+            with tempfile.TemporaryDirectory(prefix="team-board-inputs-") as tmp:
+                result = action(
+                    args.command, delivery.capture_inputs(fields, Path(tmp))
+                )
+        else:
+            result = action(args.command, fields)
         result["revision"] = ref(LOCAL)
         result["message"] = languages.translate(result["message"], LANG)
     print(json.dumps(result, ensure_ascii=False, indent=2))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 
 import settings
@@ -118,6 +119,7 @@ def populate(event: dict, fields: dict, view: dict, git) -> None:
             raise ValueError("单文件上限为 20 MiB")
         event.update(
             size=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
             blob=git("hash-object", "-w", "--stdin", data=data).decode().strip(),
         )
 
@@ -132,4 +134,14 @@ def download(head: str, items: list, rid: str, git) -> bytes:
         or int(git("cat-file", "-s", obj)) != e["size"]
     ):
         raise ValueError("无效的文件内容")
-    return git("cat-file", "blob", obj)
+    content = git("cat-file", "blob", obj)
+    if "sha256" in e:
+        valid = hashlib.sha256(content).hexdigest() == e["sha256"]
+    else:
+        # Older uploads recorded only the Git object ID.
+        valid = (
+            git("hash-object", "--stdin", data=content).decode().strip() == e["blob"]
+        )
+    if not valid:
+        raise ValueError("文件内容校验失败 · " + rid)
+    return content
