@@ -94,6 +94,25 @@ When assigning work, choose a suggested member or enter an email. Viewers cannot
 
 Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
 
+## Deliver work and resume a task
+
+Ask Codex to **“Complete board task TID, summarize the changes and checks, and attach the final report and screenshots I created for this task.”** The board skill reads the task first and assembles a handoff from the work it can verify. Give it the artifact paths or identify the outputs to share. The plugin has no background access to unrelated sessions. Closing a chat or finishing a local command does not publish files.
+
+In the UI, open a task and expand **Deliverables and attachments**. Select files, add verification, decisions, outstanding issues, next steps and commit IDs as needed. Write a summary in **Handoff notes**, choose the final stage or change the assignee, and select **Update task**. The receiver can open **Handoffs** to inspect the record and preview or download files. **Linked resources** includes delivery files and active discussion attachments.
+
+```sh
+team-board context TID
+team-board complete TID --summary "Search shipped" --context ./handoff.md --verification "32 checks passed" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
+team-board handoff OTHER_TID --to qa@example.org --summary "Ready for QA" --next-steps "Verify mobile layout" --resource RID
+team-board context TID --with-files --output ./delivery-copy
+```
+
+- `complete` uses the final project stage and retains the assignee. `handoff` preserves the stage and requests acceptance from the new assignee. Both keep existing links and append repeated `--resource` and `--file` entries. Optional text fields include `--decisions`, `--remaining` and `--next-steps`. Each text field accepts up to 30,000 characters. `--context` reads UTF-8 text into the record. Use `--file` to attach the original.
+- A single local Git commit contains the state, delivery record, uploaded files and notification entries. Failed validation leaves the previous board revision intact. Pending delivery requires `team-board sync`. Check `synced` before relying on remote availability. To guard a long-running task, pass `--expected HEAD_ID` for each `task.heads[].id` from the context you reviewed. Otherwise the CLI checks its cached task heads against newly pulled changes.
+- `--commit` accepts repeated hexadecimal references. Without `--code-repo` they are recorded as supplied. With an explicit source worktree the CLI resolves the commits (default HEAD) and records the local repository name, current branch, and up to 100 changed file paths. It leaves source files and remotes alone. Review path names before sharing.
+- `context` returns task details, relationships, history, current comments, and resource metadata. Match `last_delivery_id` to a history entry for its `delivery` fields. Add `--cached` for an offline read. `--with-files` downloads current links, delivery attachments and visible comment files to a fresh directory, prefixing names with resource IDs. An optional `--output` path must be new. Linked folders are listed without copying their contents.
+- Select only shareable outputs. The browser accepts 20 MiB total per update. The CLI accepts 20 MiB per file. Delivery checks block common key files, temporary files, and some credential patterns. Review each artifact yourself, especially binary files. Everyone with repository read access can see the contents and history.
+
 ## Inbox and archives
 
 Search **Inbox** by project, sender, title, task ID, or summary. **Mark visible as read** affects only the loaded, filtered messages. The CLI can mark up to 10,000 unarchived messages for a project in one call. Standalone messages have no project. Read receipts and personal archive choices sync through Git.

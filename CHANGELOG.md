@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.6.0 — 2026-12-14
+
+- Added `complete`, `handoff`, and `context` for verified deliveries and cross-session task recovery.
+- Grouped delivery notes, attachments, task changes, and notifications into one Git commit. Added version checks, file validation, and offline retry coverage.
+- Added bilingual delivery forms and attachment previews in task history. Updated the Codex skill to collect task-specific evidence and authorized outputs.
+
 ## 1.5.1 — 2026-12-14
 
 - Made English the default GitHub guide and retained the full [Simplified Chinese guide](README.zh-CN.md).

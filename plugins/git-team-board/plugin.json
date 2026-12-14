@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "git-team-board",
-  "version": "1.5.1",
-  "description": "Manage projects, subtasks, discussions, files, and handoffs on a shared Git branch. Review personal priorities and team reports in Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
+  "version": "1.6.0",
+  "description": "Track projects, discuss tasks, and deliver work with verification notes, files, and commit references on a shared Git branch. Resume a teammate's work from Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Git Team Board",
         "shortDescription": "Track tasks and hand off work with Git",
-        "longDescription": "Manage projects, subtasks, discussions, files, and handoffs on a shared Git branch. Review personal priorities and team reports in Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
+        "longDescription": "Track projects, discuss tasks, and deliver work with verification notes, files, and commit references on a shared Git branch. Resume a teammate's work from Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
         "category": "Productivity",
         "capabilities": [
           "Read",

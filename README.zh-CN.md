@@ -55,6 +55,25 @@ team-board read all --project PID
 
 归档未完成的前置任务或子任务前，会列出仍在等待它的任务。建议先完成或解除依赖。如果确定要保留阻塞，可在界面再次确认，或执行 `team-board archive TID --allow-blocking --note "暂缓"`。归档不会把等待项变为已完成。
 
+## 任务交付与接手
+
+可以直接告诉 Codex「完成看板任务 TID，总结改动和验证结果，把这次任务生成的验收报告和截图一起交付」。技能会先读取任务，再根据实际工作整理交接内容，附上授权分享的产物。请说明要交付的文件或路径。关闭聊天、完成普通本地命令不会触发上传，插件不会后台读取其他会话。
+
+在任务详情展开「交付成果与附件」，选择文件并按需填写决策、验证结果、遗留问题、下一步和代码提交编号。在「交接上下文」写摘要，选择最后一个阶段或修改负责人，点「更新任务」。接手人在「交接记录」查看结果、预览和下载附件，也可在「关联资料」找到交付文件和有效评论中的附件。
+
+```sh
+team-board context TID
+team-board complete TID --summary "搜索优化已上线" --context ./handoff.md --verification "32 项检查通过" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
+team-board handoff OTHER_TID --to qa@example.org --summary "等待验收" --next-steps "复查移动端布局" --resource RID
+team-board context TID --with-files --output ./delivery-copy
+```
+
+- `complete` 进入项目最后一列并保留负责人。`handoff` 保留当前阶段、改派负责人并发起接手请求。两者都会保留已有资料，可重复使用 `--resource` 和 `--file` 追加。可选字段包括 `--decisions`、`--remaining` 和 `--next-steps`。每个文字字段最多 30000 字符。`--context` 读取 UTF-8 说明正文，要保留文件原件请使用 `--file`。
+- 任务状态、交付记录、附件和通知索引在一次 Git 提交中保存。校验失败时看板版本保持不变。检查 `synced`，离线待传时只需运行 `team-board sync`。长任务可为开始时读取的每个 `task.heads[].id` 传入 `--expected HEAD_ID`，避免覆盖中途改派。默认会比较本地缓存和最新拉取的任务版本。
+- `--commit` 可重复传入十六进制提交编号。未指定代码仓库时只记录编号。传入 `--code-repo` 指定代码仓库根目录后，命令会核对提交，默认读取 HEAD，同时记录仓库目录名、当前分支和最多 100 个变更路径。不会修改代码仓库或上传其源文件。交付前请检查路径是否适合共享。
+- `context` 汇总任务详情、关联任务、历史、当前评论和资料清单。用 `last_delivery_id` 匹配历史中的交付记录，`delivery` 保存详细信息。加 `--cached` 可离线读取。`--with-files` 将当前关联文件、历史交付附件和有效评论附件下载到新目录，文件名前加资料编号。`--output` 指定的目录必须尚不存在。关联文件夹只列出入口，不递归下载。
+- 网页单次合计最多 20 MiB，CLI 单文件最多 20 MiB。交付时会拦截常见密钥文件、临时文件和部分凭据格式。请自行复核每份文件，特别是二进制文件。仓库读者可以查看全部交付内容和历史。
+
 ## 仓库地址与认证
 
 | 接入方式 | 示例 |
