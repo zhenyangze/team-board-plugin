@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.10.0 — 2026-12-14
+
+- The skill includes task inputs selected by name or local path, even when they were never uploaded to the conversation. It retrieves shared copies by resource ID on other devices.
+- Capture CLI task files before waiting for synchronization. Replace matching absolute input paths in titles and notes with filenames.
+- Verify linked files with `context --verify-files` or during export. New uploads include SHA-256 checksums. Existing files retain Git object ID verification.
+
 ## 1.9.0 — 2026-12-14
 
 - Create tasks and subtasks with original screenshots and files in one Git commit. The Codex skill now checks the returned attachments against the card before reporting success.

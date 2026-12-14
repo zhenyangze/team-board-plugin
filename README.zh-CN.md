@@ -193,6 +193,20 @@ team-board change TID --expected HEAD_ID --note "补充缺失截图" --file ./�
 
 创建后检查 `synced`、`attachments` 和 `files`，再与任务的关联资料核对。给已有任务补附件时，从 `context` 读取每个 `task.heads[].id`，分别传入 `--expected`。使用 `change` 时省略 `--resource` 可保留已有链接。
 
+### 换电脑后找回任务文件
+
+无需把本机文件拖进会话。可以直接说 **「把订单导入问题分配给小林，附上项目里的 `docs/订单规范.pdf` 和 `~/Downloads/样例.csv`。」** Skill 会定位你指定的任务资料。命令行使用 `--file` 逐个指定文件，相对路径按当前命令执行目录解析。仅把路径写在描述里不会自动读取或上传。
+
+命令行会在等待看板锁和拉取 Git 之前保存文件副本。同步成功后，即使原件被移动、改写或删除，队友仍能从看板取回建单时的版本。后续修改需要另外上传。若建单时离线，请在换机前从原设备执行 `team-board sync`，确认推送成功。
+
+```sh
+team-board create PID "核对订单导入" --file ./docs/订单规范.pdf --file "~/Downloads/样例.csv"
+team-board context TID --verify-files
+team-board context TID --with-files --output ./订单资料
+```
+
+`--verify-files` 从 Git 校验文件，不导出本地副本。`verified_files` 列出已校验的资料编号，`resources` 包含文件大小和新上传文件的 SHA-256。旧附件按 Git 对象编号校验。`--with-files` 会校验并恢复到新目录，按返回的实际路径使用文件。文件名前的资料编号用于区分同名文件。关联文件夹仅列出入口，不递归下载。
+
 ## 在任务内拆分与讨论
 
 打开任务卡片，在「子任务」里展开层级，点击每一层的「＋ 子任务」继续拆分。子任务有独立负责人、阶段、优先级、截止日期、依赖和讨论。进度按直接子任务计算。父任务必须等子任务都完成后才能标记完成。窄屏可点「讨论与子任务」切换视图。

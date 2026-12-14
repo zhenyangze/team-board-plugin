@@ -109,6 +109,20 @@ Task creation, library uploads, resource links and notifications share a single 
 
 Check `synced` and compare `attachments` and `files` in the result with the task's resources. To add missing files to an existing task, use one `--expected` per current `task.heads[].id` from `context`. Leave out `--resource` on `change` to retain existing links.
 
+### Use files from another computer
+
+You can also say **“Assign the import issue to Lin and include `docs/order-spec.pdf` and `~/Downloads/sample.csv`.”** The skill resolves the inputs you identify, even if you did not drag them into chat. In a terminal, pass each file with `--file`. Text in a task description alone never triggers a file upload. Relative CLI paths start in the directory where you run the command.
+
+The CLI takes a snapshot before waiting for the board lock or pulling Git changes. The snapshot belongs to the board after sync. Moving, editing or deleting the original has no effect on it. Changes to the original require another upload. When offline, sync the pending write from the original device before switching devices.
+
+```sh
+team-board create PID "Check order import" --file ./docs/order-spec.pdf --file "~/Downloads/sample.csv"
+team-board context TID --verify-files
+team-board context TID --with-files --output ./order-inputs
+```
+
+`--verify-files` reads the linked files from Git without writing local copies. Check `verified_files` for resource IDs and `resources` for sizes and SHA-256 values on new uploads. Older uploads use their Git object IDs for verification. `--with-files` verifies and restores the saved versions to a new directory. Use the returned paths. Resource ID prefixes distinguish files with the same name. Folder links are listed separately without recursively copying their contents.
+
 ## Focus and handoffs
 
 **Focus** lists unfinished work across projects. Filter by project or by the reason a task needs attention. A task can count toward multiple filters and appears once in the list. **My tasks** shows all active cards assigned to you.
