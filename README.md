@@ -92,6 +92,31 @@ team-board sync   # 手动补传或立即检查更新
 
 另有 `team-board serve` 只打印本机界面链接。各子命令支持 --help。数据命令输出 JSON。show 和 inbox 默认先拉取，可用 --cached 仅读缓存。写入后检查 synced，false 表示已保存但远端未确认，重试 sync 即可，勿重复创建。显式 sync 失败返回非零。个人设置在 ~/.config/git-team-board/settings.json，同目录存放按连接隔离的裸仓库。可用 GIT_TEAM_BOARD_HOME 指定独立配置目录。切换电脑前先推送。
 
+## 在任务内拆分与讨论
+
+打开任务卡片，在「子任务」里展开层级，点击每一层的「＋ 子任务」继续拆分。子任务有独立负责人、阶段、优先级、截止日期、依赖和讨论。进度按直接子任务计算。父任务必须等子任务都完成后才能标记完成。窄屏可点「讨论与子任务」切换视图。
+
+在「讨论」中点击「回复」引用原评论，输入 @ 加完整邮箱（例如 `@lin@example.org`），或从「@ 成员」选择。按 ⌘/Ctrl + Enter 发表。支持粗体、列表、引用、行内代码和代码块，HTML 作为文本显示。每次可附一个不超过 20 MiB 的本地文件及关联项目内资料。文件与评论在同一个 Git 提交中保存，同名文件自动添加编号。点击附件在侧栏预览或下载。打开任务时会继续拉取新讨论，保留尚未提交的两份草稿。草稿只在当前页面中，关闭时会提示确认。
+
+创建者、负责人、回复对象及被提及的成员会收到看板通知，自己除外。编辑只通知新提及的人，表情和撤回不发通知。收件箱点「查看评论」定位当前内容。评论不会替换卡片上的最新交接摘要。正式交接仍需使用「交接上下文」，在「交接记录」中回看。操作日志保留操作人、时间和操作类型。
+
+仅评论作者可编辑和撤回，项目只读成员与归档任务不能发表、编辑或回应。撤回后正文及关联附件从讨论展示中隐藏，原始内容仍在 Git 历史里，上传的文件仍在项目资料库里。建议团队一起升级到 1.5.0 或更新版本，旧客户端可能把讨论事件当作普通追加记录显示。升级无需迁移原有任务。
+
+```sh
+team-board tree TID
+team-board create PID "移动端验收" --parent TID --priority P1 --owner lin@example.org
+team-board comments TID
+team-board comment TID --note "请 @lin@example.org 核对验收范围" --file ./checklist.md
+team-board comment TID --reply-to CID --note "已核对" --resource RID
+team-board edit-comment TID CID --version VERSION --note "已补充窄屏验证"
+team-board react TID CID 👍
+team-board react TID CID 👍 --remove
+team-board withdraw TID CID --version VERSION
+team-board library PID --task TID
+```
+
+PID、TID、CID、RID 分别是项目、任务、评论和资料的完整编号。每次编辑或撤回前重新运行 `comments TID` 获取该条评论最新的 `version` 作为 VERSION，避免覆盖另一台设备的修改。多个文件或文件夹可重复使用 `--resource`。资料查询包括任务关联和未撤回评论引用的资料。任务详情只显示当前评论，普通列表只读取评论数量。讨论按最近 60 条展示，可加载更早记录。
+
 ## 任务计划与交接
 
 在项目的「看板」页点击卡片，再点「添加子任务」。父任务、前置任务、关联资料均可按名称或编号搜索。添加子任务会保留各自独立的负责人和交接历史，父任务显示直接子任务的完成进度。项目完成率按活跃卡片计算，父任务和子任务各占一项。所有关联均在同一项目内。
@@ -172,7 +197,7 @@ team-board change TID --clear-resources --note "解除关联，资料仍保留"
 
 ## 项目报表
 
-期间活动中的「确认接手」单独计数，和普通追加记录分开。CSV 对应字段为 `accepted`。
+期间活动中的「评论」按发表次数统计，含回复和后来撤回的评论。编辑、表情与撤回不会重复计数。CSV 字段为 `comments`。「确认接手」单独计数，和普通追加记录分开。CSV 对应字段为 `accepted`。
 
 「报表」提供两张按邮箱汇总的表，可选全部日期、近 7 天或自定义区间，支持 CSV 导出。当前工作量按当前负责人统计，含子任务，排除归档。未分配任务单列。日期仅筛选期间活动，起止日期按本地时区、含首尾两天。期间活动按操作记录的作者统计，包含归档任务。更新包含阶段、分配和属性调整，转交计入原有负责人改派给另一人的操作，追加记录只计独立追加的交接。完成任务统计进入最后阶段的操作，同一人在所选期间反复完成同一任务只计一次。活跃天数按有任务操作的自然日去重。报表反映任务记录，不代表工时或绩效。
 
@@ -195,6 +220,8 @@ team-board report PID --csv > team-report.csv
 
 ## 开发验证
 
-在源码的 codex-plugins 目录运行  `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
+在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
 侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
 跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
+
+讨论与子任务测试运行 `python3 -B tests/discussion_smoke.py`，验证跨成员实时刷新、收件箱定位、评论编辑与撤回、草稿保护、子任务折叠、权限和移动端。

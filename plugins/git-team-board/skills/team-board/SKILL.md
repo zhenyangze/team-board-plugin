@@ -1,6 +1,6 @@
 ---
 name: team-board
-description: 用户需要使用 Git 团队看板、查看我的任务、汇总工作台待办与到期事项、确认交接、认领或接手任务、交接上下文、更新项目进度、归档恢复、收发团队看板消息、管理子任务、优先级、依赖与截止日期、关联资料、配置项目角色、查看成员工作报表或切换语言时使用。Use for Git team boards, task dependencies, handoffs, project files, roles and contributor reports.
+description: 用户需要使用 Git 团队看板、查看我的任务、汇总工作台待办与到期事项、确认交接、认领或接手任务、交接上下文、更新项目进度、归档恢复、收发团队看板消息、拆分多级子任务、发表或回复评论、提及成员、查看讨论和附件、优先级、依赖与截止日期、关联资料、配置项目角色、查看成员工作报表或切换语言时使用。Use for Git team boards, task comments, subtask trees, task dependencies, handoffs, project files, roles and contributor reports.
 ---
 
 # Git 团队看板
@@ -16,6 +16,13 @@ description: 用户需要使用 Git 团队看板、查看我的任务、汇总�
 - 消息用 `team-board inbox --unread`、`team-board read 消息ID`、`team-board message --notify 邮箱 --note 内容`。任务命令可重复使用 --notify 指定额外收件人。消息与回执都对仓库读者可见。只在用户明确要求时发送消息或标记已读。
 - 归档使用 `team-board archive TID --note 原因`，恢复用 restore。归档查询用 `show --archived` 和 `inbox --archived`，个人消息归档和恢复用 `file 消息ID` 和 `unfile 消息ID`。
 - 所有看板写入都会立即提交并尝试同步到团队仓库，包括当前连接待补传的记录。只执行用户授权的写入。只要用户要求草稿或仅本地内容，就保留在对话中。检查 JSON 的 synced 字段，false 表示已本地保存但同步未确认。重试只使用 `team-board sync`，切勿为了补传重复录入事件或强推。可见界面每 5 秒检查远端，失败后自动延长间隔，重新联网时重试。报告操作对象和实际同步结果。
+
+## 子任务与讨论
+
+- 先读 `tree TID` 查看层级和完成情况。在同一项目用 `create PID 标题 --parent TID` 拆分子任务，沿用上一级完整编号。独立设置负责人、截止日期、优先级与依赖。每个子任务有独立讨论区。
+- 用 `comments TID` 读取评论当前版本。讨论与正式交接分开。用户明确要求评论时用 `comment TID --note 内容`，回复加 `--reply-to CID`。可附 `--file 文件路径` 或重复使用 `--resource RID`。提及用 @成员完整邮箱，回复会通知原作者。操作会写入 Git 并触发看板消息，未经授权不代发、上传或提及。
+- 仅本人可 `edit-comment TID CID --version VERSION --note 新内容` 或 `withdraw TID CID --version VERSION`，VERSION 取刚读取的评论 version。版本不符时先重读。撤回保留 Git 历史和资料库文件。表情用 `react TID CID 👍`，取消加 `--remove`。旧 note 保持原有语义。
+- 正式交接和状态变更前区分讨论中的建议与已核实的结果。按任务记录和未撤回评论汇总，注明未解决的分歧。
 
 ## 项目协作
 
