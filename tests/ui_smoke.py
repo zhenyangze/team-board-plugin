@@ -45,7 +45,21 @@ def test_ui(tmp):
         if stage != "待办":
             run("change", tid, "--stage", stage, "--note", note)
     run("message", "--notify", "lin@example.org", "--note", "请查看本周交接记录")
-    run("push")
+    peer_env = {**env, "GIT_TEAM_BOARD_HOME": str(tmp / "peer")}
+
+    def peer(*args):
+        return json.loads(subprocess.check_output(cmd + list(args), env=peer_env))
+
+    peer(
+        "configure",
+        "--url",
+        repo.as_uri(),
+        "--name",
+        "同事",
+        "--email",
+        "peer@example.org",
+    )
+    assert len(peer("show")["tasks"]) == 7
     proc = subprocess.Popen(cmd + ["serve"], env=env, stdout=subprocess.PIPE, text=True)
     try:
         url = proc.stdout.readline().strip()
@@ -99,7 +113,29 @@ def test_ui(tmp):
             click("＋ 新建任务")
             page.locator("input[name=title]").fill("新任务 <img>")
             click("创建任务")
-            click("↑ 推送")
+            assert len(peer("show")["tasks"]) == 8
+            click("仓库设置")
+            url_field = page.locator('input[name="url"]')
+            url_field.fill("https://cnb:FAKE@host/team/project")
+            assert url_field.get_attribute("type") == "password"
+            click("×")
+            click("＋ 新建任务")
+            page.locator("input[name=title]").fill("草稿不能丢")
+            peer("create", project, "远端新增任务")
+            page.get_by_text("收到更新", exact=False).first.wait_for(timeout=12500)
+            assert page.locator("input[name=title]").input_value() == "草稿不能丢"
+            click("×")
+            page.get_by_text("远端新增任务", exact=True).wait_for(timeout=9000)
+            offline = repo.rename(tmp / "offline.git")
+            click("＋ 新建任务")
+            page.locator("input[name=title]").fill("断网保存")
+            click("创建任务")
+            assert run("show", "--cached")["pending"]
+            offline.rename(repo)
+            page.locator("#status").filter(has_text="已同步").wait_for(
+                timeout=26000
+            )
+            assert len(peer("show")["tasks"]) == 10
             assert not run("show")["pending"]
             assert not errors, errors
             print("UI passed", len(run("show")["tasks"]))

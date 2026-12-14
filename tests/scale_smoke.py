@@ -82,7 +82,7 @@ def run(tmp):
     assert len(view["tasks"]) == 10000
     assert not any(t["archived"] or "history" in t for t in view["tasks"])
     start = time.perf_counter()
-    board.action("note", dict(task=view["tasks"][0]["id"], note="更新"))
+    board.edit(view["revision"], "note", dict(task=view["tasks"][0]["id"], note="更新"))
     elapsed = time.perf_counter() - start
     assert len(board.snapshot(True)["tasks"]) == 15000
     print(

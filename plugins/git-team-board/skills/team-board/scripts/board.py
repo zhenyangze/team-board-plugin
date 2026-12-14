@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import settings
 import storage
@@ -378,18 +379,21 @@ def edit(head: str, kind: str, fields: dict) -> str:
 
 
 def pull(head: str) -> str:
-    if not git("ls-remote", "--heads", CONFIG["url"], REMOTE).strip():
+    advertised = git("ls-remote", "--heads", CONFIG["url"], REMOTE).decode().split()
+    if not advertised:
         require(not ref(TRACK), "远端看板分支已被移除，请先与团队核对")
         return "远端暂无看板，首次推送将创建分支"
+    if advertised[0] == ref(TRACK) and head:
+        return "已检查远端看板"
     git(
         "fetch",
         "--no-tags",
         "--no-recurse-submodules",
         "--no-write-fetch-head",
         CONFIG["url"],
-        f"{REMOTE}:{TRACK}",
+        f"{REMOTE}:refs/team-board/incoming",
     )
-    remote = ref(TRACK)
+    remote = ref("refs/team-board/incoming")
     require(
         git("ls-tree", remote, "--", "board-format.json")
         and json.loads(git("show", remote + ":board-format.json"))
@@ -422,6 +426,7 @@ def pull(head: str) -> str:
             advance(head, remote)
         else:
             advance(head, merge(head, remote))
+    git("update-ref", "--no-deref", TRACK, remote)
     if any(t["conflict"] for t in overview(ref(LOCAL), identity(), False)["tasks"]):
         return "已拉取，存在并发修改，请确认冲突任务的负责人和阶段"
     return "已拉取团队看板"
@@ -496,9 +501,21 @@ def action(kind: str, fields: dict) -> dict:
     if kind == "configure":
         settings.save(fields)
         connect()
-        return dict(message="插件设置已保存，请拉取团队看板")
+        return dict(message="插件设置已保存")
+    require(REPO, "请先配置插件的 Git 仓库")
+    # Serialise the pull/merge/push transaction across CLI and UI processes.
+    with (REPO / "board.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return dispatch(kind, fields)
+
+
+def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
     if "revision" in fields and kind not in (
+        "sync",
+        "push",
+        "pull",
+        "project",
         "note",
         "change",
         "archive",
@@ -521,12 +538,37 @@ def action(kind: str, fields: dict) -> dict:
             )
         }
     if kind == "pull":
-        message = pull(head)
-    elif kind == "push":
-        require(head, "看板为空")
+        return dict(message=pull(head))
+    if kind in ("sync", "push"):
+        return synchronize()
+    require(
+        kind
+        in (
+            "project",
+            "create",
+            "change",
+            "note",
+            "message",
+            "read",
+            "file",
+            "unfile",
+            "archive",
+            "restore",
+        ),
+        "未知操作",
+    )
+    key = edit(head, kind, fields)
+    # Delivery may fail after commit. Never ask the caller to replay the edit.
+    return dict(id=key, **synchronize(saved=True))
+
+
+def synchronize(saved: bool = False) -> dict:
+    try:
         for attempt in range(3):
             pull(ref(LOCAL))
             head = ref(LOCAL)
+            if head == ref(TRACK):
+                break
             try:
                 git(
                     "push",
@@ -535,6 +577,7 @@ def action(kind: str, fields: dict) -> dict:
                     CONFIG["url"],
                     f"{head}:{REMOTE}",
                 )
+                git("update-ref", "--no-deref", TRACK, head)
                 break
             except ValueError:
                 if attempt == 2:
@@ -544,40 +587,46 @@ def action(kind: str, fields: dict) -> dict:
                 )
                 if not latest or latest[0] == ref(TRACK):
                     raise
-        git("update-ref", "--no-deref", TRACK, head)
-        message = "已推送到 " + CONFIG["branch"]
+        message = (
+            "已同步到 " + CONFIG["branch"] if head else "已连接，首次保存将创建看板分支"
+        )
         if any(t["conflict"] for t in overview(head, identity(), False)["tasks"]):
             message += "，并发修改已保留，请确认标记的任务"
-    else:
-        require(
-            kind
-            in (
-                "project",
-                "create",
-                "change",
-                "note",
-                "message",
-                "read",
-                "file",
-                "unfile",
-                "archive",
-                "restore",
-            ),
-            "未知操作",
+        return dict(message=message, synced=True, revision=head)
+    except (
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+        IndexError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        prefix = "已保存到本地，" if saved else ""
+        error = (
+            "Git 连接超时" if isinstance(exc, subprocess.TimeoutExpired) else str(exc)
         )
-        key = edit(head, kind, fields)
-        return dict(message="已提交到本地看板", id=key)
-    return dict(message=message)
+        return dict(
+            message=prefix + "同步失败，稍后重试 · " + error,
+            synced=False,
+            revision=ref(LOCAL),
+        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
 
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("pull", "push", "serve"):
+    for name in ("pull", "push", "sync", "serve"):
         commands.add_parser(name)
     config = commands.add_parser("configure")
-    for key in ("url", "branch", "name", "email"):
+    urls = config.add_mutually_exclusive_group(required=True)
+    urls.add_argument("--url", help="仓库地址，含令牌时建议改用 --url-stdin")
+    urls.add_argument(
+        "--url-stdin",
+        action="store_true",
+        help="从标准输入读取仓库地址，终端交互时隐藏输入",
+    )
+    for key in ("branch", "name", "email"):
         config.add_argument(
             "--" + key,
             required=key != "branch",
@@ -590,6 +639,8 @@ def main() -> None:
         commands.add_parser(kind).add_argument("message")
     commands.add_parser("ui", help="在浏览器中打开看板")
     show = commands.add_parser("show")
+    for read in (show, inbox):
+        read.add_argument("--cached", action="store_true", help="仅读取本地缓存")
     show.add_argument("--archived", action="store_true")
     show.add_argument("--mine", action="store_true")
     show.add_argument("--project")
@@ -620,12 +671,25 @@ def main() -> None:
             cmd.add_argument("--notify", action="append", required=name == "message")
             cmd.add_argument("--note", required=name != "create")
     args = parser.parse_args()
+    if args.command == "configure" and args.url_stdin:
+        import getpass
+
+        args.url = (
+            getpass.getpass("仓库地址（隐藏输入） ")
+            if sys.stdin.isatty()
+            else sys.stdin.readline().rstrip("\r\n")
+        )
     connect()
     if args.command in ("serve", "ui"):
         from web import serve
 
         serve(snapshot, action, open_browser=args.command == "ui")
         return
+    if args.command in ("show", "inbox") and REPO and not args.cached:
+        try:
+            action("pull", {})
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            print("远端拉取失败，显示本地缓存。", file=sys.stderr)
     if args.command == "inbox":
         result = [
             e
@@ -654,6 +718,8 @@ def main() -> None:
         )
         result["revision"] = ref(LOCAL)
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if args.command in ("sync", "push") and not result["synced"]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

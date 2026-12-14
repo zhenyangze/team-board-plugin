@@ -39,8 +39,35 @@ class BoardTest(unittest.TestCase):
             "--note",
             "验收搜索",
         )["id"]
-        self.call("a", "push")
         self.call("b", "pull")
+
+    def test_immediate_push_and_automatic_reads(self):
+        self.assertEqual(
+            self.git(
+                "--git-dir", self.remote, "rev-parse", "refs/heads/codex/team-board"
+            ),
+            self.call("a", "show", "--cached")["revision"],
+        )
+        msg = self.call("a", "message", "--notify", "b@team.test", "--note", "消息")
+        self.assertTrue(msg["synced"])
+        self.assertEqual(self.call("b", "inbox")[0]["id"], msg["id"])
+        self.assertTrue(self.call("b", "read", msg["id"])["synced"])
+        self.assertTrue(self.call("b2", "inbox")[0]["read"])
+        self.assertFalse(self.call("a", "show")["pending"])
+
+    def test_offline_recovery_never_replays_edit(self):
+        offline = self.remote.rename(self.root / "offline.git")
+        note = self.call("b", "note", self.task, "--note", "离线记录")
+        self.assertFalse(note["synced"])
+        self.call("b", "sync", fail=True)
+        self.assertTrue(self.call("b", "show", "--cached")["pending"])
+        offline.rename(self.remote)
+        self.call("a", "note", self.task, "--note", "另一条")
+        self.assertTrue(self.call("b", "sync")["synced"])
+        self.call("b", "sync")
+        history = self.call("a", "show", "--task", self.task)["tasks"][0]["history"]
+        self.assertEqual(len(history), 3)
+        self.assertEqual([e["id"] for e in history].count(note["id"]), 1)
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
@@ -212,7 +239,7 @@ class BoardTest(unittest.TestCase):
             self.git("--git-dir", self.remote, "ls-tree", "codex/team-board"),
         )
         self.configure(
-            "a", "a@team.test", "https://user:fake@example.org/team", fail=True
+            "a", "a@team.test", "http://user:fake@example.org/team", fail=True
         )
         self.call(
             "a",
@@ -226,6 +253,7 @@ class BoardTest(unittest.TestCase):
         )
         self.call("a", "change", self.task, "--stage", "上线", "--note", " ", fail=True)
         self.call("a", "read", self.task, fail=True)
+        self.remote.rename(self.root / "offline.git")
         self.call("a", "note", self.task, "--note", "未推送")
         other = self.root / "other.git"
         self.git("init", "--bare", other)

@@ -1,7 +1,7 @@
 {
   "name": "git-team-board",
   "description": "通过插件设置连接团队 Git 仓库，使用看板或命令行分配任务、交接上下文、同步个人消息和归档记录。",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "interface": {
     "displayName": "Git 团队看板",
     "shortDescription": "按项目分配任务，用 Git 同步进度和交接记录",

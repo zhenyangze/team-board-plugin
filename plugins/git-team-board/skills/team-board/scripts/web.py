@@ -10,8 +10,8 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 
 
-def serve(snapshot, action, open_browser=False) -> None:
-    token = secrets.token_urlsafe(32)
+def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
+    token = token or secrets.token_urlsafe(32)
     lock = threading.Lock()
     root = Path(__file__).parent
     files = {
@@ -60,9 +60,15 @@ def serve(snapshot, action, open_browser=False) -> None:
                 kind = payload["kind"]
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
+                    unchanged = (
+                        kind == "sync"
+                        and result["revision"] == payload.get("revision")
+                        and result["synced"]
+                        and not payload.get("pending")
+                    )
                     response = (
                         result
-                        if kind in ("detail", "mail")
+                        if unchanged or kind in ("detail", "mail")
                         else {
                             "board": snapshot(
                                 bool(payload.get("archives")), compact=True
@@ -81,7 +87,7 @@ def serve(snapshot, action, open_browser=False) -> None:
             ) as exc:
                 self.send(json.dumps({"error": str(exc)}).encode(), status=400)
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         host = "127.0.0.1:" + str(server.server_port)
         print(f"http://{host}/#{token}", flush=True)
         if open_browser:

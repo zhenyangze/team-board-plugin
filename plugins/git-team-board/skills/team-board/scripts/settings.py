@@ -8,8 +8,9 @@ import os
 import re
 import subprocess
 import tempfile
+import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 HOME = (
     Path(
@@ -34,6 +35,126 @@ def address(value: str) -> str:
     return value.strip().lower()
 
 
+def split_credentials(url: str) -> tuple[str, tuple[str, str] | None]:
+    """Accept pasted HTTPS userinfo, but never send it to Git as a URL."""
+    if not isinstance(url, str) or re.search(r"[\x00-\x1f\x7f]", url):
+        raise ValueError("请检查仓库地址")
+    url = url.strip()
+    # Some chat clients copy links as [address](address).
+    match = re.fullmatch(r"\[[^\]]*\]\(([^\s]+)\)", url)
+    if match:
+        url = match[1]
+    if url.startswith("~/"):
+        url = str(Path(url).expanduser())
+    if "://" not in url or url.startswith("/"):
+        return url, None
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or "@" not in parsed.netloc:
+            return url, None
+        host = parsed.netloc.rsplit("@", 1)[1]
+        if parsed.password is None:
+            return url, None
+        username = unquote(parsed.username or "", errors="strict")
+        password = unquote(parsed.password or "", errors="strict")
+        path = unquote(parsed.path, errors="strict")
+        if (
+            not username
+            or not password
+            or not parsed.hostname
+            or parsed.query
+            or parsed.fragment
+            or not path.strip("/")
+            or re.search(r"[\x00-\x1f\x7f]", username + password + path)
+            or re.search(r"[\s%\\]", host)
+            or parsed.port == 0
+        ):
+            raise ValueError
+        return parsed._replace(netloc=host).geturl(), (username, password)
+    except ValueError:
+        raise ValueError(
+            "请检查 HTTPS 地址。凭据中的特殊字符需使用 URL 编码。"
+        ) from None
+
+
+def store_credentials(repo: Path, url: str, auth: tuple[str, str]) -> None:
+    """Keep secrets on the helper's stdin. Configure only this bare repository."""
+    username, password = auth
+    helper = "osxkeychain" if sys.platform == "darwin" else "libsecret"
+    parsed = urlsplit(url)
+    target = f"protocol=https\nhost={parsed.netloc}\npath={unquote(parsed.path.lstrip('/'))}\nusername={username}\n"
+    try:
+        run(
+            "credential-" + helper,
+            "store",
+            repo=repo,
+            data=(target + "password=" + password + "\n\n").encode(),
+        )
+        run("config", "--local", "credential.useHttpPath", "true", repo=repo)
+        run("config", "--local", "credential.username", username, repo=repo)
+        run("config", "--local", "--replace-all", "credential.helper", "", repo=repo)
+        run("config", "--local", "--add", "credential.helper", helper, repo=repo)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        raise ValueError(
+            f"无法保存凭据。请检查系统的 Git {helper} 凭据助手，或使用 SSH。"
+        ) from None
+
+
+def validate_url(url: str) -> str:
+    # Keep remote paths intact, including leading /, ~user and optional .git.
+    if Path(url).is_absolute():
+        return url
+    if "://" not in url:
+        if re.fullmatch(
+            r"(?:[\w.][\w.+-]*@)?(?:[\w][\w.-]*|\[[0-9a-fA-F:]+\]):(?!:)[\w./~+@%-]+",
+            url,
+        ):
+            return url
+        raise ValueError("请填写 Git 地址、SSH 别名加路径或本机绝对路径")
+    try:
+        parsed = urlsplit(url)
+        scheme = parsed.scheme
+        host = parsed.hostname
+        port = parsed.port
+        path = unquote(parsed.path, errors="strict")
+        user = unquote(parsed.username or "", errors="strict")
+    except ValueError:
+        raise ValueError("请检查仓库地址和端口") from None
+    if (
+        parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not path.strip("/")
+        or re.search(r"[\x00-\x1f\x7f]", path + user)
+        or re.search(r"\s|\\", url)
+        or user.startswith("-")
+        or port == 0
+        or "%" in parsed.netloc.rsplit("@", 1)[-1]
+    ):
+        raise ValueError(
+            "请检查路径，只有 HTTPS 支持用户名加令牌，请勿在地址中附加查询参数"
+        )
+    if (
+        scheme == "file"
+        and parsed.netloc in ("", "localhost")
+        and parsed.path.startswith("/")
+    ):
+        return url
+    if (
+        scheme in ("ssh", "git+ssh", "ssh+git", "git", "http", "https")
+        and host
+        and not host.startswith("-")
+    ):
+        if "@" in parsed.netloc and (
+            not user or scheme in ("http", "git") or parsed.netloc.count("@") != 1
+        ):
+            raise ValueError("请用 HTTPS 或 SSH 传递认证信息")
+        if scheme in ("git+ssh", "ssh+git"):
+            return parsed._replace(scheme="ssh").geturl()
+        return url
+    raise ValueError("支持 HTTPS、HTTP、SSH、git://、file:// 和本机绝对路径")
+
+
 def validate(data: dict) -> dict:
     result = {}
     for key in ("url", "branch", "name", "email"):
@@ -45,23 +166,7 @@ def validate(data: dict) -> dict:
         ):
             raise ValueError("请填写仓库地址、看板分支、姓名和邮箱")
         result[key] = value.strip()
-    url = result["url"]
-    parsed = urlsplit(url)
-    if not (
-        re.fullmatch(r"[\w.-]+@[\w.-]+:[\w./~-]+", url)
-        or (
-            parsed.scheme in ("https", "ssh")
-            and parsed.hostname
-            and parsed.path
-            and not parsed.password
-            and not parsed.query
-            and not parsed.fragment
-            and (parsed.scheme == "ssh" or "@" not in parsed.netloc)
-            and not re.search(r"\s", url)
-        )
-        or (Path(url).is_absolute() and Path(url).is_dir())
-    ):
-        raise ValueError("请用 SSH、无凭据的 HTTPS 地址或本机裸仓库绝对路径")
+    result["url"] = validate_url(result["url"])
     if not re.fullmatch(r"[\w][\w./-]{0,150}", result["branch"]):
         raise ValueError("分支名无效")
     if len(result["name"]) > 80 or re.search(r"[<>]", result["name"]):
@@ -129,8 +234,11 @@ def prepare(data: dict) -> Path:
 
 
 def save(values: dict) -> dict:
-    data = validate(values)
-    prepare(data)
+    url, auth = split_credentials(values.get("url", ""))
+    data = validate({**values, "url": url})
+    repo = prepare(data)
+    if auth:
+        store_credentials(repo, data["url"], auth)
     with tempfile.NamedTemporaryFile(
         dir=HOME, mode="w", encoding="utf8", delete=False
     ) as f:

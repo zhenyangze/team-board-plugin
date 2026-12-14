@@ -52,9 +52,97 @@ function toast(text) {
   clearTimeout(timer);
   timer = setTimeout(() => ($("#toast").textContent = ""), 4000);
 }
+let polling = false,
+  timerSync,
+  failures = 0,
+  generation = 0;
+function schedule(delay = 5000 * 2 ** Math.min(failures, 3)) {
+  clearTimeout(timerSync);
+  if (data?.me) timerSync = setTimeout(() => sync(false), delay);
+}
+function showSync(synced, message = "") {
+  const status = $("#status");
+  status.classList.toggle("warn", synced === false);
+  status.title = message;
+  if (!data?.me) status.textContent = "未配置仓库";
+  else if (synced === false)
+    status.textContent = data.pending
+      ? "已保存到本地 · 待重试"
+      : "连接失败 · 待重试";
+  else if (data.pending) status.textContent = "等待同步";
+  else if (synced)
+    status.textContent = data.revision
+      ? "已同步 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false })
+      : "已连接 · 首次保存将创建分支";
+  else status.textContent = "正在检查远端";
+}
+async function sync(manual) {
+  if (!data?.me) return configure();
+  if (polling || busy || (!manual && document.hidden)) return schedule();
+  const start = generation,
+    archive = view === "archive";
+  polling = true;
+  const button = $('[data-op="sync"]');
+  button.disabled = true;
+  if (manual) $("#status").textContent = "正在同步…";
+  try {
+    const response = await fetch("/api", {
+      method: "POST",
+      headers: { "X-Board": token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "sync",
+        connection: data.connection,
+        revision: data.revision,
+        pending: data.pending,
+        archives: archive,
+      }),
+    });
+    const result = await response.json();
+    if (generation !== start || busy || archive !== (view === "archive"))
+      return;
+    if (result.error || !response.ok) throw Error(result.error || "同步失败");
+    failures = result.synced ? 0 : failures + 1;
+    if (result.board) {
+      const changed = result.board.revision !== data.revision;
+      // Keep the card's original state heads while its draft is open.
+      if (changed && (dialog.open || document.activeElement?.id === "search")) {
+        $("#status").textContent = "收到更新 · 编辑结束后刷新";
+        return;
+      }
+      data = result.board;
+      if (!view) view = data.projects[0]?.id || "";
+      if (changed) render();
+    }
+    showSync(result.synced, result.message);
+    if (manual) toast(result.message);
+  } catch (e) {
+    if (generation === start) {
+      failures++;
+      showSync(false, e.message);
+      if (manual) toast(e.message);
+    }
+  } finally {
+    button.disabled = false;
+    polling = false;
+    schedule();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) schedule(0);
+});
+window.addEventListener("online", () => schedule(0));
+dialog.addEventListener("close", () => {
+  if (!busy && $("#status").textContent.includes("收到更新")) schedule(0);
+});
 async function api(kind, fields = {}) {
   if (busy) return;
   busy = true;
+  generation++;
+  const saving = !["show", "detail", "mail", "configure"].includes(kind);
+  if (saving) {
+    $("#status").textContent = "正在保存并同步…";
+    if (dialog.open) $("#error").textContent = "正在保存并同步…";
+  }
   document.body.setAttribute("aria-busy", "true");
   try {
     const response = await fetch("/api", {
@@ -86,9 +174,16 @@ async function api(kind, fields = {}) {
     if (kind === "project") view = result.id;
     if (!view) view = data.projects[0]?.id || "";
     render();
+    if (result.synced !== undefined)
+      failures = result.synced ? 0 : failures + 1;
+    if (kind === "configure" || kind === "show") failures = 0;
+    showSync(result.synced, result.message);
+    schedule(result.synced === undefined ? 0 : undefined);
     if (result.message) toast(result.message);
     if (!data.me) configure();
   } catch (e) {
+    if (saving) $("#status").textContent = "请核对保存结果";
+    schedule(0);
     if (dialog.open) $("#error").textContent = e.message;
     else toast(e.message);
   } finally {
@@ -144,18 +239,12 @@ function render() {
     ) +
     " / " +
     esc(c.branch);
-  $("#status").textContent = data.pending
-    ? "本地有更新待推送"
-    : data.tracked
-      ? "与上次同步一致"
-      : "尚未同步";
-  $('[data-op="push"]').disabled = !data.pending;
   const p = project(view),
     page = $("#page");
   if (view === "inbox") return inbox();
   if (!p && view !== "mine" && view !== "archive") {
-    page.innerHTML = `<div class="empty"><h2>开始团队协作</h2><p>先拉取仓库中已有的看板，或创建第一个项目。</p>
-    ${btn("pull", "拉取看板")} ${btn("project", "新建项目", "", "primary")}</div>`;
+    page.innerHTML = `<div class="empty"><h2>开始团队协作</h2><p>看板会自动同步。创建第一个项目即可开始。</p>
+    ${btn("project", "新建项目", "", "primary")}</div>`;
     return;
   }
   const list = data.tasks.filter(visible);
@@ -281,9 +370,9 @@ function configure() {
       "项目管理仓库",
       "url",
       c.url,
-      'required placeholder="https://… 或 git@…"',
+      'required autocomplete="off" spellcheck="false" placeholder="https://… 或 git@…"',
     ) +
-      "<small>不要填写令牌。使用系统 Git 凭据或 SSH 密钥。</small>" +
+      "<small>支持 HTTPS（含令牌）、SSH、主机别名、HTTP、git://、file:// 和绝对路径。令牌转存到系统凭据管理器。</small>" +
       input("看板专用分支", "branch", c.branch, "required") +
       input("显示名", "name", c.name, "required") +
       input("通知邮箱", "email", c.email, "type=email required") +
@@ -291,6 +380,11 @@ function configure() {
     "configure",
     "保存设置",
   );
+  const url = $('input[name="url"]');
+  url.addEventListener("input", () => {
+    url.type = /https?:\/\/[^/\s]*@/i.test(url.value) ? "password" : "text";
+    url.autocomplete = "new-password";
+  });
 }
 const note = (label, required = true) =>
   `<label>${label}<textarea name="note" maxlength="30000" ${required ? "required" : ""} placeholder="记录结果、关键决定、代码或文档位置、验证情况和下一步"></textarea></label>`;
@@ -459,9 +553,9 @@ document.addEventListener("click", (e) => {
         "发消息",
         input("收件人邮箱（可用逗号分隔）", "notify", "", "required") +
           note("消息内容") +
-          "<small>推送后对方拉取即可查看。仓库读者可见。</small>",
+          "<small>发送后自动同步，仓库读者可见。</small>",
         "message",
-        "保存到本地",
+        "发送消息",
       );
       break;
     case "read":
@@ -471,17 +565,8 @@ document.addEventListener("click", (e) => {
       unreadOnly = !unreadOnly;
       inbox();
       break;
-    case "push":
-      if (
-        confirm(
-          "将本地看板的所有待同步记录推送至 " +
-            data.config.url +
-            " 的 " +
-            data.config.branch +
-            " 分支？",
-        )
-      )
-        api("push");
+    case "sync":
+      sync(true);
       break;
     default:
       api(op);
