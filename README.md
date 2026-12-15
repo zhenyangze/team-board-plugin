@@ -25,7 +25,7 @@ sh install.sh --auto-update
 1. Open **Repository settings**. Enter your team's board repository URL, the board branch (default `codex/team-board`), your name, and your notification email. Each teammate uses their own identity. The plugin keeps its own Git cache, so you can run it from any directory.
 2. Open a project or create one. Enter stages separated by commas. New tasks start in the first column. The final column counts toward completion.
 3. Create a task with a title and acceptance criteria. Enter an assignee's email or leave it empty for someone to claim.
-4. Open the card to add a comment, create a subtask, or record a handoff. To pass work to a teammate, fill in **Handoff notes**, update the assignee or stage, and save.
+4. Open the card to read the description, check the current attachment version and see the latest handoff. Use **Add handoff** to share progress, files or next steps.
 5. In a new Codex session, select **Git Team Board** and try “Show my tasks and unread messages. Which handoffs need my attention?”
 
 The installer registers the local `kapok-team` marketplace, installs `git-team-board` under `~/.local/share/kapok-team`, and creates `~/.local/bin/team-board`. Use the full path if `~/.local/bin` is outside your `PATH`. Run `team-board serve` to print a local URL without opening a browser. Keep the URL private because it contains a session token. Press Ctrl+C to stop the server.
@@ -170,6 +170,10 @@ team-board claim UNASSIGNED_TID --note "I'll handle acceptance testing."
 
 Use `claim` for unassigned work. To acknowledge work assigned to you, read the task history and pass its current `handoff.id` as `HANDOFF_ID`. Both actions check the latest assignment online and leave the task unchanged if that check fails. Use `focus --cached` offline.
 
+The primary action changes with your role, assignment and stage. You can claim unassigned work or accept an incoming handoff. Recognized stages offer **Start work** or **Approve work**. For custom workflows, click the stage to select a column. During review, choose **More → Request changes** to send work back with a reason.
+
+Click the assignee, due date or priority to edit just that field. Use **More → Edit details** for dependencies, parent tasks and linked resources. The same menu lets you add subtasks and archive work. Automatic field summaries go to the activity log and leave the latest handoff visible.
+
 When assigning work, choose a suggested member or enter an email. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
 
 Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
@@ -216,7 +220,9 @@ team-board progress TID review --summary "Search fix ready" --verification "Regr
 
 Ask Codex to **“Complete board task TID, summarize the changes and checks, and attach the final report and screenshots I created for this task.”** The board skill reads the task first and assembles a handoff from the work it can verify. Give it the artifact paths or identify the outputs to share. The plugin has no background access to unrelated sessions. Closing a chat or finishing a local command does not publish files.
 
-In the UI, open a task and expand **Deliverables and attachments**. Select files, add verification, decisions, outstanding issues, next steps and commit IDs as needed. Write a summary in **Handoff notes**, choose the final stage or change the assignee, and select **Update task**. The receiver can open **Handoffs** to inspect the record and preview or download files. **Linked resources** includes delivery files and active discussion attachments.
+Select **Add handoff** and write a summary. Attach files or a folder. Expand **Delivery details** for verification, decisions, outstanding issues, next steps and commit IDs. To reassign the task, expand **Transfer to a teammate**, enter the email address and choose **Save handoff**.
+
+To change the stage at the same time, click the stage at the top of the task, choose a column and add notes or files before saving. The recipient can review **Handoffs** and preview or download files from **Linked resources**. If a version was approved, a new upload appears for review and the approved version stays in place.
 
 ![Completed search task with a decision, verification results, next steps, commit ID and test results CSV](docs/screenshots/en/delivery.png)
 
@@ -448,6 +454,7 @@ Run tests from the plugin repository root. They use disposable Git repositories.
 python3 -B -m unittest discover -s tests -v
 python3 -B tests/scale_smoke.py
 python3 -B tests/ui_smoke.py
+python3 -B tests/task_detail_smoke.py
 python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py

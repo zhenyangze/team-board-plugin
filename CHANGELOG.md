@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.16.0 — 2026-12-15
+
+- Open tasks in a reading view with the description, attachment version and latest handoff. Show the next action based on project stages, assignment and permissions.
+- Edit individual fields, attach files or transfer work on demand. Keep automatic field summaries in the activity log and retain drafts when a teammate changes the task.
+- Keep actions visible on narrow screens and refresh the English and Chinese task screenshots.
+
 ## 1.15.0 — 2026-12-15
 
 - Update or unlink a single task attachment in the browser or CLI. Reuse unchanged Git files, retain relative paths and preserve approval and adoption.
