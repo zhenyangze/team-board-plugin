@@ -160,7 +160,9 @@ def check(tmp):
             click("#editor [data-op=close]")
             click(f'[data-op=view][data-id="{p}"]')
             click("[data-op=create]")
-            assert page.locator("#teamEmails option").count() >= 2
+            click("#assignee")
+            assert page.locator("#teamEmails [role=option]").count() >= 2
+            page.keyboard.press("Escape")
             page.locator("#editor textarea[name=note]").fill("验收说明")
             click("[data-op=outline]")
             draft = page.locator("#editor textarea[name=note]").input_value()

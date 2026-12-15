@@ -36,7 +36,7 @@ function taskControls(card, p) {
     : "";
   let primary = "";
   const { active: working, review } = workspace.workflow;
-  if (!card.owner && !card.completed)
+  if (!card.owner && !card.completed && canAssign(p, data.me))
     primary = taskButton("take", "认领任务", "primary");
   else if (card.pending_acceptance && mine(card))
     primary = btn("accept", t("确认接手"), card.id, "primary");
@@ -68,7 +68,7 @@ function taskMeta(card, p) {
     ? t("待认领")
     : card.owner === data.me
       ? t("我负责")
-      : names || card.owner.split("@")[0];
+      : memberName(p, card.owner) || names || card.owner.split("@")[0];
   const due = card.due
     ? (card.overdue ? t("已逾期") + " · " : "") +
       new Date(card.due + "T00:00:00").toLocaleDateString(locale, {

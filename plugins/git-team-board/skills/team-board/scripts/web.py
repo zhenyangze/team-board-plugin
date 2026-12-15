@@ -35,6 +35,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/planner.js": ("planner.js", "text/javascript"),
         "/collaboration.js": ("collaboration.js", "text/javascript"),
         "/preview.js": ("preview.js", "text/javascript"),
+        "/directory.css": ("directory.css", "text/css"),
+        "/directory.js": ("directory.js", "text/javascript"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),

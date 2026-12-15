@@ -38,8 +38,11 @@ const when = (e) =>
   });
 const avatar = (s) =>
   `<span class="avatar">${esc((s || "·").slice(0, 1).toUpperCase())}</span>`;
-const person = (s) =>
-  `<div class="person" title="${esc(s)}">${avatar(s)}<span class="mail">${esc(s.split("@")[0] || ui("待认领"))}</span></div>`;
+function person(card) {
+  const email = card.owner;
+  const label = memberName(project(card.project), email) || email.split("@")[0];
+  return `<div class="person" title="${esc(email)}">${avatar(label)}<span class="mail">${esc(label || ui("待认领"))}</span></div>`;
+}
 const dialog = $("#editor");
 let archivedMail = false,
   limit = 30;
@@ -186,6 +189,7 @@ async function api(kind, fields = {}) {
       headers: { "X-Board": token, "Content-Type": "application/json" },
       body: JSON.stringify({
         kind,
+        opening: kind === "detail",
         archives: view === "archive",
         revision: data?.revision,
         connection: data?.connection,
@@ -203,7 +207,16 @@ async function api(kind, fields = {}) {
       $('.density [aria-pressed="true"]')?.focus({ preventScroll: true });
       return;
     }
-    if (kind === "detail") return details(fields.task, result);
+    if (kind === "detail") {
+      if (result.board) {
+        data = result.board;
+        render();
+        showSync(!data.pending);
+        if (!task(fields.task))
+          throw Error(ui("任务状态已更新，请重新打开卡片核对"));
+      }
+      return details(fields.task, result);
+    }
     if (result.detail) {
       data = result.board;
       render();
@@ -366,7 +379,19 @@ function render(added) {
           .join("")}</div>`
       : ui("跨项目任务")
   }
-  ${p ? '<small id="matches" role="status"></small>' : ""}<div class="row">${p ? `<select aria-label="${ui("负责人筛选")}" id="owner">${opt("", ui("全部负责人"), "") + owners.map((o) => opt(o, o, filter)).join("")}</select>` : ""}
+  ${p ? '<small id="matches" role="status"></small>' : ""}<div class="row">${
+    p
+      ? `<select aria-label="${ui("负责人筛选")}" id="owner">${
+          opt("", ui("全部负责人"), "") +
+          owners
+            .map((o) => {
+              const name = p ? memberName(p, o) : data.directory[o];
+              return opt(o, name ? name + " · " + o : o, filter);
+            })
+            .join("")
+        }</select>`
+      : ""
+  }
   <select id="facet" aria-label="${ui("筛选任务")}">${[["", ui("全部优先级")], ["overdue", ui("已逾期")], ["blocked", ui("受阻")], ["child", ui("子任务")], ...priorities.map((k) => [k, priorityLabel(k)])].map(([val, name]) => opt(val, ui(name), facet)).join("")}</select>
   <input type="search" id="search" placeholder="${ui(p ? "搜索任务、编号或负责人" : "搜索任务或最新摘要")}" value="${esc(query)}"></div></div><div id="cards"></div>`;
   $("#facet").onchange = (e) => {
@@ -494,7 +519,7 @@ function compactCard(t) {
   return btn(
     "task",
     `<div class="cardTitle" title="${esc(hint)}"><span class="prio ${esc(priority)}" title="${esc(priorityLabel(priority))}">${esc(priority)}</span>${t.parent ? '<span aria-label="' + ui("子任务") + '">↳</span>' : ""}<h3>${esc(t.title)}</h3></div>
-    <div class="cardMeta">${person(t.owner)}<span class="mono" title="${esc(t.id)}">#${esc(t.id.slice(0, 6))}</span>
+    <div class="cardMeta">${person(t)}<span class="mono" title="${esc(t.id)}">#${esc(t.id.slice(0, 6))}</span>
     ${due ? `<time class="${overdue ? "warn" : ""}" title="${esc(due)}" datetime="${esc(due)}">${esc(deadline)}</time>` : ""}</div>
     ${flags ? `<div class="badges">${flags}</div>` : ""}`,
     t.id,
@@ -582,6 +607,7 @@ function cards() {
           p?.name ?? project(t.project).name,
           t.archived,
           t.owner,
+          memberName(p || project(t.project), t.owner),
         ]
           .join(" ")
           .toLowerCase()
@@ -600,7 +626,7 @@ function cards() {
     ${badges(t)}
     ${t.parent ? `<small>↳ ${esc(taskName(t, t.parent))}</small>` : ""}
     <h3>${esc(t.title)}</h3><p>${esc(latest.note || ui("暂无上下文"))}</p>
-    <div class="between">${person(t.owner)}<small>${t.count} ${ui("条记录")}</small></div>`,
+    <div class="between">${person(t)}<small>${t.count} ${ui("条记录")}</small></div>`,
             t.id,
             "card",
           );
@@ -732,6 +758,9 @@ function configure() {
       input(ui("显示名"), "name", c.name, "required") +
       input(ui("通知邮箱"), "email", c.email, "type=email required") +
       "<small>" +
+      ui("保存后会将姓名和邮箱登记到团队 Git 目录，仓库成员可见。") +
+      "</small>" +
+      "<small>" +
       ui("使用同一仓库和分支即可协作。切换后原仓库未推送的内容仍保存在本机。") +
       "</small>" +
       `<details id="pluginUpdates"><summary>${ui("插件更新")} · GitHub main</summary>
@@ -750,9 +779,6 @@ function configure() {
 const note = (label, required = true) =>
   `<label>${label}<textarea name="note" maxlength="30000" ${required ? "required" : ""} placeholder="${ui("记录结果、关键决定、代码或文档位置、验证情况和下一步")}"></textarea></label>`;
 const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
-const owner = (email = "") =>
-  input(ui("负责人邮箱（留空可认领）"), "owner", email, "type=email") +
-  (email === data.me ? "" : btn("claim", ui("分给我"), "", "plain"));
 $("form").onsubmit = (e) => {
   e.preventDefault();
   if (busy) return;
@@ -922,10 +948,6 @@ document.addEventListener("click", (e) => {
     case "configure":
       configure();
       break;
-    case "claim":
-      $('[name="owner"]').value = data.me;
-      dialog.dataset.dirty = "1";
-      break;
     case "view":
       view = id;
       panel = "board";
@@ -999,6 +1021,9 @@ document.addEventListener("click", (e) => {
       break;
     case "folder":
       enterFolder(id);
+      break;
+    case "assignmentMode":
+      editAssignmentMode(project(view));
       break;
     case "role":
       editRole(id);

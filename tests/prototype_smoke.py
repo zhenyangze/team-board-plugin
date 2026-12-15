@@ -75,6 +75,7 @@ def upload(page, tid, note, paths):
         page.locator("[data-op=create]").click()
         page.locator("input[name=title]").fill(TITLE)
         page.locator("input[name=owner]").fill(DEV)
+        page.locator("#newEmail").click()
     page.locator("#editor textarea[name=note]").fill(note)
     page.locator("#deliveryFiles").set_input_files(paths)
     page.locator("#actions .primary").click()

@@ -192,6 +192,7 @@ def check(root, browser):
         note.fill("请复核地址表单")
         loc(".editFold").filter(has_text="指定接手人").locator("summary").click()
         loc("#fields [name=owner]").fill("mei@example.org")
+        loc("#newEmail").click()
         save()
         assert current()["handoff"]["accepted_at"] == ""
         peer = {**env, "GIT_TEAM_BOARD_HOME": str(root / "peer")}

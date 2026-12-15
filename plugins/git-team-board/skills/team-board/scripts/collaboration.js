@@ -91,20 +91,7 @@ function enhanceEditor(kind) {
       $("#editor input[name=project]")?.value ||
       task($("#editor input[name=task]")?.value)?.project;
     const p = project(pid);
-    if (p) {
-      const options = new Set([p.creator, data.me, ...Object.keys(p.members)]);
-      for (const card of data.tasks)
-        if (card.project === pid && card.owner) options.add(card.owner);
-      const list = document.createElement("datalist");
-      list.id = "teamEmails";
-      for (const email of options) {
-        const role =
-          email === p.creator ? "owner" : p.members[email] || p.default_role;
-        if (role !== "viewer") list.append(new Option(roleLabel(role), email));
-      }
-      recipient.after(list);
-      recipient.setAttribute("list", list.id);
-    }
+    if (p) initOwnerPicker(p);
   }
   if (["change", "create", "note"].includes(kind) && !workspace) {
     const field = $("#editor textarea[name=note]");

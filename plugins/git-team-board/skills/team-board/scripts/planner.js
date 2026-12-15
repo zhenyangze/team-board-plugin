@@ -68,28 +68,6 @@ function tabs(p) {
     "</small></div>"
   );
 }
-function members(p) {
-  const canManage = p.role === "owner";
-  const rows = [
-    [p.creator, "owner"],
-    ...Object.entries(p.members),
-    ["*", p.default_role],
-  ];
-  $("#page").innerHTML =
-    tabs(p) +
-    `<div class="between"><h1>${esc(p.name)}</h1>${canManage ? btn("role", t("设置成员"), "", "primary") : ""}</div>
-    <p class="summary">${t("角色用于防误操作。Git 仓库权限决定实际读写范围。")}</p>
-    ${rows
-      .map(
-        ([
-          email,
-          role,
-        ]) => `<div class="entry between"><strong>${email === "*" ? t("未列名成员") : esc(email)}</strong>
-      <div class="row">${roleLabel(role)} ${canManage && role !== "owner" ? btn("role", t("修改"), email) : ""}</div></div>`,
-      )
-      .join("")}
-    <p class="muted">${t("创建者管理角色，管理员管理所有任务，成员管理自己创建或负责的任务，只读成员可查看和下载。")}</p>`;
-}
 function editRole(subject) {
   const p = project(view),
     def = subject === "*";
@@ -107,6 +85,7 @@ function editRole(subject) {
   modal(
     def ? t("未列名成员") : t("设置成员"),
     `<input type="hidden" name="project" value="${view}">${field}
+    ${def ? "" : input(t("项目内显示名"), "display_name", p.member_names[subject] || "", `maxlength="80" placeholder="${esc(data.directory[subject] || t("选填，默认使用团队姓名"))}"`)}
     <label>${t("角色")}<select name="role">${roles.map((r) => opt(r, roleLabel(r), def ? p.default_role : p.members[subject] || "member")).join("")}</select></label>`,
     "role",
     t("保存角色"),
