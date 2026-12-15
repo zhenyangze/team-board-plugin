@@ -203,13 +203,7 @@ async function api(kind, fields = {}) {
       $('.density [aria-pressed="true"]')?.focus({ preventScroll: true });
       return;
     }
-    if (kind === "detail")
-      return details(
-        fields.task,
-        result.history,
-        result.comments,
-        result.batches,
-      );
+    if (kind === "detail") return details(fields.task, result);
     if (result.detail) {
       data = result.board;
       render();
@@ -758,73 +752,13 @@ const note = (label, required = true) =>
 const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
 const owner = (email = "") =>
   input(ui("负责人邮箱（留空可认领）"), "owner", email, "type=email") +
-  btn("claim", ui("分给我"), "", "plain");
-function details(id, records, comments, batches = []) {
-  const card = task(id);
-  taskForm(id, records, batches);
-  openWorkspace(card, records, comments, batches);
-}
-function taskForm(id, records, batches) {
-  const t = task(id),
-    p = project(t.project);
-  const description = records[0]?.note;
-  const original = !description
-    ? ""
-    : batches.length > 1
-      ? `<details class="taskDescription"><summary>${ui("初始描述")}</summary>${markdown(description)}</details>`
-      : `<div class="taskDescription"><small>${ui("任务描述")}</small>${markdown(description)}</div>`;
-  const conflict = t.conflict
-    ? `<div class="warn">${ui("多人同时修改，请核对后确认阶段和负责人。")}${t.heads.map((e) => `<p>${esc(e.author)} → ${esc(stageLabel(p, e.stage))} · ${esc(e.owner || ui("待认领"))} · ${esc(describePlan(e))}</p>`).join("")}</div>`
-    : "";
-  const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
-  const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}<div id="versionBox">${versionPanel(t, records, batches)}</div>${original}<div id="taskLinks">${related(t, p, batches)}</div>${conflict}`;
-  const info =
-    "<small>" +
-    ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
-    "</small>";
-  if (!writable(p)) return modal(t.title, title, "dismiss", ui("关闭"));
-  if (t.archived) {
-    if (!canEdit) return modal(t.title, title, "dismiss", ui("关闭"));
-    return modal(
-      t.title,
-      title + note(ui("恢复原因")),
-      "restore",
-      ui("恢复任务"),
-    );
-  }
-  if (!canEdit && !claimable)
-    return modal(
-      t.title,
-      title + note(ui("交接上下文")) + notify() + info,
-      "note",
-      ui("追加上下文"),
-    );
-  const archive =
-    canEdit && !t.conflict
-      ? '<button value="archive">' + ui("归档任务") + "</button>"
-      : "";
-  modal(
-    t.title,
-    title +
-      `<label>${ui("进度阶段")}<select name="stage">${p.stages.map((s) => opt(s, stageLabel(p, s), t.stage)).join("")}</select></label>` +
-      (canEdit ? owner(t.owner) + planForm(t) : "") +
-      deliveryForm() +
-      note(ui("交接上下文")) +
-      notify() +
-      info,
-    "change",
-    t.conflict ? ui("确认并合并") : canEdit ? ui("更新任务") : ui("认领任务"),
-    archive + '<button value="note">' + ui("仅追加上下文") + "</button>",
-  );
-  setupPickers(p, t);
-  initDelivery();
-}
+  (email === data.me ? "" : btn("claim", ui("分给我"), "", "plain"));
 $("form").onsubmit = (e) => {
   e.preventDefault();
   if (busy) return;
   const fields = Object.fromEntries(new FormData(e.target));
-  const kind = e.submitter?.value || $("#actions .primary").value;
+  if (workspace && !workspace.editMode) return;
+  let kind = e.submitter?.value || $("#actions .primary").value;
   if (kind === "dismiss") {
     if (leaveDraft()) dialog.close();
     return;
@@ -869,6 +803,10 @@ $("form").onsubmit = (e) => {
       box.dataset.picker === "parent" ? value[0] || "" : value;
   }
   const evidence = $("#deliveryPanel") ? draftDelivery() : null;
+  if (workspace) {
+    kind = taskSubmission(kind, fields, evidence);
+    if (!kind) return;
+  }
   if (evidence && kind !== "change" && kind !== "create") {
     $("#error").textContent = ui("交付内容需随任务更新一起提交。");
     return;
@@ -876,7 +814,6 @@ $("form").onsubmit = (e) => {
   if (fields.task) {
     const t = workspace?.card || task(fields.task);
     fields.expected = t.heads.map((h) => h.id);
-    if (kind === "change" && !("owner" in fields)) fields.owner = data.me;
     if (
       ["note", "archive"].includes(kind) &&
       ((fields.stage ?? t.stage) !== t.stage ||
@@ -938,6 +875,12 @@ document.addEventListener("click", (e) => {
   if (!data.me && !["configure", "close", "show"].includes(op))
     return configure();
   switch (op) {
+    case "taskAction":
+      return taskAction(id);
+    case "taskTab":
+      selectTab(id);
+      mobileTab(true);
+      break;
     case "versions":
       selectTab("files");
       mobileTab(true);

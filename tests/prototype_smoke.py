@@ -70,7 +70,7 @@ def board(browser, env):
 def upload(page, tid, note, paths):
     if tid:
         page.locator(f'.card[data-id="{tid}"]').click()
-        page.locator("#deliveryPanel summary").click()
+        page.locator("#actions [data-id=handoff]").click()
     else:
         page.locator("[data-op=create]").click()
         page.locator("input[name=title]").fill(TITLE)

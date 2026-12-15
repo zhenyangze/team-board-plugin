@@ -458,6 +458,13 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
         event.update(name=name, stages=stages_of(fields.get("stages", list(STAGES))))
     else:
         event["note"] = clean(fields.get("note", ""), 30000, empty=kind == "create")
+        # Keep automatic field summaries in the activity log without displacing handoffs.
+        if (
+            kind == "change"
+            and fields.get("automatic_note") is True
+            and not fields.get("delivery")
+        ):
+            event["automatic_note"] = True
         if kind == "create":
             project = next(
                 (p for p in view["projects"] if p["id"] == fields["project"]), None
@@ -1056,7 +1063,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         return dict(text=brief.prompt(ctx, fields.get("lang", LANG)))
     if kind == "detail":
         ctx, _ = task_context(head, fields["task"])
-        return {k: ctx[k] for k in ("history", "comments", "batches")}
+        return {k: ctx[k] for k in ("history", "comments", "batches", "workflow")}
     if kind == "mail":
         return {
             "body": next(

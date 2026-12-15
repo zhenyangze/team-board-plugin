@@ -97,6 +97,7 @@ def check(tmp):
                 for term in [assigned, child, "核对发布清单", "第一轮回归", "P1"]
             )
             click(card)
+            click("#actions [data-id=handoff]")
             note = page.locator("textarea[name=note]")
             note.fill("交接草稿")
             click("#editor .copyContext")
@@ -180,6 +181,7 @@ def check(tmp):
             page.emulate_media(color_scheme="light")
             delivery_card = f'.card[data-id="{deliverable}"]'
             click(delivery_card)
+            click(".taskMeta [data-id=progress]")
             page.locator("select[name=stage]").select_option(label="已完成")
             note.fill("验收通过，交付测试记录与发布清单。")
             click("#deliveryPanel summary")

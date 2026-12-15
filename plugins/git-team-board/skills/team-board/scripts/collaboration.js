@@ -84,24 +84,6 @@ function focusView() {
     focusView();
   };
 }
-function assignmentPanel(card, p) {
-  const h = card.handoff;
-  if (!h || card.conflict || (!h.accepted_at && !card.pending_acceptance))
-    return "";
-  const accepted = Boolean(h.accepted_at);
-  const mine = card.owner === data.me;
-  const action =
-    !accepted && mine && writable(p)
-      ? btn("accept", t("确认接手"), card.id, "primary")
-      : "";
-  const status = accepted
-    ? t("已确认接手") + " · " + when({ at: h.accepted_at })
-    : t("待接手");
-  return `<div class="handoff"><div class="between"><strong>${esc(status)}</strong>${action}</div>
-   <small>${esc(h.by)} → ${esc(card.owner)}</small>
-   ${h.summary && h.id !== card.id ? "<p>" + esc(h.summary) + "</p>" : ""}
-   ${action ? "<small>" + t("确认后会通知交接人和创建者，任务阶段保持不变。") + "</small>" : ""}</div>`;
-}
 function enhanceEditor(kind) {
   const recipient = $("#editor input[name=owner]");
   if (recipient) {
@@ -124,7 +106,7 @@ function enhanceEditor(kind) {
       recipient.setAttribute("list", list.id);
     }
   }
-  if (["change", "create", "note"].includes(kind)) {
+  if (["change", "create", "note"].includes(kind) && !workspace) {
     const field = $("#editor textarea[name=note]");
     field?.parentElement.insertAdjacentHTML(
       "afterend",

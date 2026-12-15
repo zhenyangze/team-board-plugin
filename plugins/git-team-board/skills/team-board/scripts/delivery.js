@@ -20,10 +20,16 @@ function taskFilesForm() {
   </div>`;
 }
 function deliveryForm() {
-  return `<details id="deliveryPanel">
-    <summary>${ui("交付成果与附件")}<span id="deliveryCount"></span></summary>
-    <small>${ui("随任务更新一起提交。仅选择允许团队查看的文件。")}</small>
-    ${attachmentInput("交付附件")}
+  return `<div id="deliveryPanel">
+    <div class="row fileTools">
+      <button type="button" id="chooseFiles">＋ ${ui("添加附件")}</button>
+      <input hidden type="file" id="deliveryFiles" multiple>
+      <button type="button" id="chooseFolder">＋ ${ui("附加文件夹")}</button>
+      <input hidden type="file" id="deliveryFolder" webkitdirectory multiple>
+      <span id="deliveryCount"></span>
+    </div>
+    <div id="deliveryNames"></div>
+    <details class="editFold"><summary>${ui("交付详情")}</summary>
     ${Object.entries(evidenceLabels)
       .map(
         ([key, label]) =>
@@ -31,7 +37,7 @@ function deliveryForm() {
       )
       .join("")}
     <label>${ui("代码提交编号")}<input id="deliveryCommits" placeholder="abc1234, def5678" autocomplete="off"></label>
-  </details>`;
+  </details></div>`;
 }
 function selectedFiles() {
   return [...$("#deliveryFiles").files, ...$("#deliveryFolder").files];
@@ -39,6 +45,8 @@ function selectedFiles() {
 function initDelivery() {
   const panel = $("#deliveryPanel");
   if (!panel) return;
+  if ($("#chooseFiles"))
+    $("#chooseFiles").onclick = () => $("#deliveryFiles").click();
   $("#chooseFolder").onclick = () => $("#deliveryFolder").click();
   panel.oninput = () => {
     const files = selectedFiles();

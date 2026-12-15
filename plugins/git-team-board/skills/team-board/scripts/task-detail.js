@@ -1,0 +1,354 @@
+// Only create the requested editor. Reading and editing share the discussion,
+// but the task and comment drafts have independent lifetimes.
+function details(id, detail) {
+  const card = task(id);
+  modal(card.title, "", "dismiss", t("关闭"));
+  openWorkspace(card, detail);
+}
+
+function taskRights(card, p) {
+  const write = writable(p);
+  const edit = write && (admin(p) || card.creator === data.me || mine(card));
+  return { write, edit, active: edit && !card.archived && !card.conflict };
+}
+function taskButton(mode, label, style = "") {
+  return btn("taskAction", t(label), mode, style);
+}
+function taskControls(card, p) {
+  const { write, edit, active } = taskRights(card, p);
+  if (!write || card.archived)
+    return card.archived && edit
+      ? taskButton("restore", "恢复任务", "primary")
+      : "";
+  const handoff = taskButton("handoff", "追加交接");
+  if (card.conflict)
+    return handoff + (edit ? taskButton("merge", "核对冲突", "primary") : "");
+  const menu = [
+    active ? taskButton("properties", "编辑属性") : "",
+    active && card.stage === workspace.workflow.review
+      ? taskButton("return", "退回修改")
+      : "",
+    !card.completed ? btn("subtask", t("＋ 添加子任务"), card.id) : "",
+    active ? taskButton("archive", "归档任务", "archiveAction") : "",
+  ].join("");
+  const more = menu
+    ? `<details class="taskMore"><summary>${t("更多")} ···</summary><div>${menu}</div></details>`
+    : "";
+  let primary = "";
+  const { active: working, review } = workspace.workflow;
+  if (!card.owner && !card.completed)
+    primary = taskButton("take", "认领任务", "primary");
+  else if (card.pending_acceptance && mine(card))
+    primary = btn("accept", t("确认接手"), card.id, "primary");
+  else if (active) {
+    if (card.completed) primary = taskButton("reopen", "重新打开", "primary");
+    else if (review && card.stage === review)
+      primary = taskButton("approve", "完成验收", "primary");
+    else if (
+      working &&
+      card.stage === p.stages[0] &&
+      !card.blocked &&
+      mine(card)
+    )
+      primary = taskButton("start", "开始处理", "primary");
+    else primary = taskButton("progress", "更新进度", "primary");
+  }
+  return (
+    more +
+    (primary ? handoff + primary : taskButton("handoff", "追加交接", "primary"))
+  );
+}
+
+function taskMeta(card, p) {
+  const canEdit = taskRights(card, p).active;
+  const names = workspace.history.findLast(
+    (e) => e.by === card.owner && e.author,
+  )?.author;
+  const personLabel = !card.owner
+    ? t("待认领")
+    : card.owner === data.me
+      ? t("我负责")
+      : names || card.owner.split("@")[0];
+  const due = card.due
+    ? (card.overdue ? t("已逾期") + " · " : "") +
+      new Date(card.due + "T00:00:00").toLocaleDateString(locale, {
+        month: "short",
+        day: "numeric",
+        ...(card.due.slice(0, 4) !== data.today.slice(0, 4)
+          ? { year: "numeric" }
+          : {}),
+      })
+    : t("无截止日");
+  const chip = (key, label, value, hint, cls = "") => {
+    const title = esc(t(label) + " · " + hint);
+    return canEdit
+      ? `<button type="button" data-op="taskAction" data-id="${key}" title="${title}" aria-label="${title}" class="${cls}">${esc(value)}</button>`
+      : `<span class="${cls}" title="${title}">${esc(value)}</span>`;
+  };
+  const stage = card.archived ? t("已归档") : stageLabel(p, card.stage);
+  return `<div class="taskMeta">
+    ${chip("progress", "进度阶段", stage, stage, "detailStage")}
+    ${chip("owner", "负责人", personLabel, card.owner || personLabel)}
+    ${chip("due", "截止日期", due, card.due || due, card.overdue ? "warn" : "")}
+    ${chip("priority", "优先级", priorityLabel(card.priority), priorityLabel(card.priority))}
+    </div>`;
+}
+
+function attention(card, p) {
+  if (card.conflict)
+    return `<div class="detailAlert">${t("多人同时修改，请核对后确认阶段和负责人。")}${card.heads.map((h) => `<p>${esc(h.author)} → ${esc(stageLabel(p, h.stage))} · ${esc(h.owner || t("待认领"))} · ${esc(describePlan(h))}</p>`).join("")}</div>`;
+  const alerts = [];
+  if (card.pending_acceptance) {
+    const h = card.handoff;
+    alerts.push(t("待接手") + " · " + esc(h.by) + " → " + esc(card.owner));
+  }
+  if (card.blocked)
+    alerts.push(
+      card.relation_issue
+        ? t("关系异常")
+        : t("受阻") +
+            " · " +
+            card.blocked_by.map((id) => esc(taskName(card, id))).join("、"),
+    );
+  return alerts
+    .map((text) => `<div class="detailAlert">${text}</div>`)
+    .join("");
+}
+
+function taskExcerpt(text) {
+  if (text.length <= 260 && text.split("\n").length <= 5) return markdown(text);
+  const first = text.split("\n").slice(0, 4).join("\n").slice(0, 240);
+  return `<details class="longNote"><summary><span>${esc(first)}…</span><b>${t("展开全文")}</b><b>${t("收起全文")}</b></summary>${markdown(text)}</details>`;
+}
+
+function drawTaskSummary() {
+  const { card, history, batches } = workspace,
+    p = project(card.project);
+  const initial = history[0]?.note;
+  const latest = history.findLast(
+    (e) =>
+      e.kind !== "create" &&
+      !e.discussion &&
+      !e.automatic_note &&
+      !e.accepts &&
+      !e.baseline &&
+      !e.adopted &&
+      e.note,
+  );
+  const links = related(card, p, batches);
+  const summary = `<div class="between taskIdentity">
+      <small title="#${card.id}">${esc(p.name)}　/　#${card.id.slice(0, 8)}</small>${copyButton(card.id, true)}
+    </div>
+    ${taskMeta(card, p)}${attention(card, p)}
+    ${initial ? `<div class="readSection"><h3>${t(batches.length > 1 ? "初始描述" : "任务描述")}</h3>${taskExcerpt(initial)}</div>` : ""}
+    ${batches.length ? `<div class="readSection" id="versionBox"><h3>${t("附件版本")}</h3>${versionPanel(card, batches, latest)}</div>` : ""}
+    ${
+      latest
+        ? `<div class="readSection"><div class="between"><h3>${t("最新交接")}</h3>${btn("taskTab", t("查看记录") + " ›", "handoffs", "plain")}</div>
+       ${taskExcerpt(latest.note)}<small>${esc(latest.author)} · ${when(latest)}</small></div>`
+        : ""
+    }
+    <div id="taskLinks">${links}</div>`;
+  // Preserve open excerpts, focus and menu state when other cards sync.
+  if (workspace.summary !== summary) {
+    $("#fields").innerHTML = summary;
+    workspace.summary = summary;
+  }
+  const controls = taskControls(card, p);
+  if (workspace.controls !== controls) {
+    $("#actions").innerHTML = controls;
+    workspace.controls = controls;
+  }
+}
+
+dialog.addEventListener("click", (event) => {
+  const menu = $(".taskMore[open]");
+  if (menu && !menu.contains(event.target)) menu.open = false;
+});
+
+function taskAction(mode) {
+  const w = workspace;
+  if (!w) return;
+  if (mode === "cancel") {
+    if (dialog.dataset.dirty && !confirm(t("放弃未保存的编辑？"))) return;
+    delete dialog.dataset.dirty;
+    w.editMode = null;
+    w.summary = w.controls = null;
+    $("#error").textContent = "";
+    // A refresh may have delivered a new head while the form was open.
+    const current = task(w.card.id);
+    if (
+      current &&
+      $("#discussionError").textContent ===
+        t("任务状态已更新，请重新打开卡片核对")
+    )
+      $("#discussionError").textContent = "";
+    w.card = current || w.card;
+    drawTaskSummary();
+    $("#fields").scrollTop = 0;
+    return;
+  }
+  const card = w.card,
+    p = project(card.project);
+  if (mode === "take") {
+    if (hasDiscussionDraft()) {
+      $("#discussionError").textContent = t("请先发送或取消评论草稿。");
+      selectTab("comments");
+      mobileTab(true);
+      return;
+    }
+    return api("claim", {
+      task: card.id,
+      expected: card.heads.map((h) => h.id),
+      note: t("认领任务"),
+      automatic_note: true,
+    });
+  }
+  const { active } = taskRights(card, p);
+  const { active: working } = w.workflow;
+  const preferred = {
+    start: working,
+    reopen: working || p.stages[0],
+    approve: p.stages.at(-1),
+    return: working || p.stages[0],
+  };
+  const stage = preferred[mode] || card.stage;
+  const headings = {
+    properties: "编辑属性",
+    owner: "负责人",
+    priority: "优先级",
+    due: "截止日期",
+    start: "开始处理",
+    progress: "更新进度",
+    approve: "完成验收",
+    return: "退回修改",
+    reopen: "重新打开",
+    archive: "归档任务",
+    restore: "恢复任务",
+    merge: "核对冲突",
+    handoff: "追加交接",
+  };
+  const transition = [
+    "start",
+    "progress",
+    "approve",
+    "reopen",
+    "return",
+    "merge",
+  ].includes(mode);
+  const handoff = mode === "handoff";
+  const plan = ["properties", "priority", "due", "merge"].includes(mode);
+  const ownerField = owner(card.owner);
+  const kind =
+    mode === "archive" || mode === "restore"
+      ? mode
+      : handoff
+        ? "note"
+        : "change";
+  const stageField = `<label>${t("进度阶段")}<select name="stage">${p.stages.map((s) => opt(s, stageLabel(p, s), stage)).join("")}</select></label>`;
+  const extra = transition || handoff;
+  const required = [
+    "merge",
+    "archive",
+    "restore",
+    "return",
+    "handoff",
+  ].includes(mode);
+  const noteLabel =
+    mode === "restore"
+      ? "恢复原因"
+      : mode === "archive"
+        ? "归档原因"
+        : handoff
+          ? "交接说明"
+          : "进展说明";
+  const delivery = extra && (active || mode === "merge");
+  w.editMode = mode;
+  $("#error").textContent = "";
+  $("#fields").innerHTML = `<div class="taskEdit">
+    <input type="hidden" name="task" value="${card.id}">
+    <div class="between"><h3>${t(headings[mode])}</h3>${copyButton(card.id, true)}</div>
+    ${mode === "merge" ? attention(card, p) : ""}
+    ${transition ? stageField : ""}
+    ${mode === "owner" || mode === "properties" || mode === "merge" ? ownerField : ""}
+    ${plan ? planForm(card, mode) : ""}
+    ${note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
+    ${delivery ? deliveryForm() : ""}
+    ${extra && active ? `<details class="editFold"><summary>${t("指定接手人")}</summary>${ownerField}</details>` : ""}
+    ${extra ? `<details class="editFold"><summary>${t("更多选项")}</summary>${btn("outline", t("插入交接提纲"), "", "plain outline")}${notify()}<small>${t("仓库成员可读。自动通知任务创建者和相关负责人。")}</small></details>` : ""}
+    </div>`;
+  const save = {
+    merge: "确认并合并",
+    archive: "归档任务",
+    restore: "恢复任务",
+    handoff: "保存交接",
+    start: "开始处理",
+    approve: "确认完成",
+    reopen: "重新打开",
+    return: "退回修改",
+  };
+  $("#actions").innerHTML =
+    taskButton("cancel", "取消", "plain") +
+    `<button class="primary" value="${kind}">${t(save[mode] || "保存修改")}</button>`;
+  if (preferred[mode]) {
+    const field = $("#fields select[name=stage]");
+    field.onchange = () => {
+      $("#actions .primary").textContent = t(
+        field.value === stage ? save[mode] : "保存修改",
+      );
+    };
+  }
+  if (plan) setupPickers(p, card);
+  if (delivery) initDelivery();
+  enhanceEditor(kind);
+  $("#fields").scrollTop = 0;
+  const focus = transition
+    ? "stage"
+    : mode === "properties"
+      ? "owner"
+      : plan || mode === "owner"
+        ? mode
+        : "note";
+  $("#fields [name=" + focus + "]")?.focus({ preventScroll: true });
+}
+
+function taskSubmission(kind, fields, evidence) {
+  const card = workspace.card,
+    mode = workspace.editMode;
+  const changes = [
+    "stage",
+    "owner",
+    "priority",
+    "due",
+    "parent",
+    "depends_on",
+    "resources",
+  ].filter(
+    (key) =>
+      key in fields &&
+      JSON.stringify(fields[key]) !== JSON.stringify(card[key]),
+  );
+  if (mode === "handoff" && (changes.length || evidence)) kind = "change";
+  if (kind !== "change" || mode === "merge") return kind;
+  if (!changes.length && !evidence) {
+    if (fields.note?.trim()) return "note";
+    $("#error").textContent = t("请修改任务或填写进展说明");
+    return null;
+  }
+  if (!fields.note?.trim()) {
+    const labels = {
+      owner: "负责人",
+      stage: "进度阶段",
+      priority: "优先级",
+      due: "截止日期",
+      parent: "父任务",
+      depends_on: "前置任务",
+      resources: "关联资料",
+    };
+    if (!evidence) fields.automatic_note = true;
+    fields.note = changes.length
+      ? t("更新任务") + " · " + changes.map((key) => t(labels[key])).join(" / ")
+      : t("交付成果与附件");
+  }
+  return kind;
+}

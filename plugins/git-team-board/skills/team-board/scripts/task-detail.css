@@ -1,0 +1,279 @@
+/* Keep navigation and the current action reachable while long content scrolls. */
+#editor.withDiscussion form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.withDiscussion form > .between {
+  flex-shrink: 0;
+  padding: 22px 26px 10px;
+  margin: 0;
+}
+.withDiscussion #heading {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  line-height: 1.4;
+  letter-spacing: -0.4px;
+  max-height: 18dvh;
+  overflow: auto;
+}
+.withDiscussion #fields {
+  padding: 0 26px 20px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.withDiscussion #actions {
+  border-top: 1px solid var(--edge);
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+  margin: 0;
+}
+.withDiscussion #error:not(:empty) {
+  margin: 0;
+  padding: 10px 24px;
+  max-height: 15vh;
+  overflow: auto;
+}
+.withDiscussion #error:empty {
+  display: none;
+}
+.taskIdentity {
+  margin: 0 0 10px;
+}
+.taskIdentity .copyContext {
+  border-color: transparent;
+  padding-right: 0;
+}
+.taskMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--muted);
+}
+.taskMeta > span,
+#editor .taskMeta button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 550;
+  background: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+#editor .taskMeta .detailStage {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+.detailStage::before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin: 0 7px 1px 0;
+}
+#editor .taskMeta button:hover,
+#editor .taskMeta button:focus-visible {
+  background: var(--tint);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--accent);
+}
+.readSection,
+#taskLinks:not(:empty) {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--edge);
+}
+.readSection .plain,
+#taskLinks .plain {
+  color: var(--accent);
+  font-size: 13px;
+  padding: 2px 0;
+}
+.readSection .richText {
+  font-size: 14px;
+  line-height: 1.8;
+}
+.readSection .versionPanel {
+  border: 0;
+  padding: 12px 14px;
+  margin-bottom: 0;
+}
+.versionPanel .versionNote {
+  color: var(--muted);
+}
+.versionPanel .warn,
+.detailAlert {
+  font-size: 13px;
+  line-height: 1.7;
+  color: #925116;
+  background: #fff3df;
+  padding: 9px 12px;
+  margin-top: 10px;
+  border-radius: 8px;
+}
+#editor .taskMeta .warn {
+  color: #a44514;
+}
+.detailAlert p {
+  margin-top: 8px;
+}
+.longNote summary {
+  white-space: pre-line;
+  cursor: pointer;
+  list-style: none;
+  margin-top: 6px;
+}
+.longNote summary b {
+  display: block;
+  color: var(--accent);
+  font-size: 13px;
+}
+.longNote[open] summary span,
+.longNote[open] summary b:first-of-type,
+.longNote:not([open]) summary b:last-child,
+.withDiscussion #actions:empty {
+  display: none;
+}
+.taskMore {
+  position: relative;
+  margin-right: auto;
+  color: var(--accent);
+}
+.taskMore summary {
+  cursor: pointer;
+  padding: 8px 4px;
+  font-weight: 600;
+  list-style: none;
+}
+.taskMore summary::-webkit-details-marker,
+.longNote summary::-webkit-details-marker {
+  display: none;
+}
+.taskMore > div {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  z-index: 4;
+  min-width: 170px;
+  max-height: 55dvh;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px #08251e21;
+  background: var(--paper);
+}
+.taskMore button {
+  text-align: left;
+  white-space: nowrap;
+  border-color: transparent;
+}
+.taskMore .archiveAction {
+  border-top: 1px solid var(--edge);
+  border-radius: 0;
+  color: var(--muted);
+}
+.taskEdit h3 {
+  color: var(--accent);
+  margin-top: 8px;
+}
+.taskEdit textarea[name="note"] {
+  min-height: 122px;
+}
+.taskEdit .editFold {
+  border-top: 1px solid var(--edge);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.taskEdit summary {
+  color: var(--accent);
+  font-weight: 550;
+  cursor: pointer;
+}
+.taskEdit .fileTools {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.taskEdit .fileTools button {
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.taskEdit #deliveryPanel {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.taskEdit #deliveryNames:not(:empty) {
+  max-height: 6em;
+  overflow: auto;
+  background: var(--tint);
+  border-radius: 6px;
+  padding: 8px;
+  margin: 10px 0;
+}
+.taskEdit small {
+  display: block;
+  margin-top: 6px;
+}
+@media (prefers-color-scheme: dark) {
+  .versionPanel .warn,
+  .detailAlert {
+    background: #443423;
+    color: #ffd69f;
+  }
+  #editor .taskMeta .warn {
+    color: #ffbb8e;
+  }
+}
+@media (max-width: 860px) {
+  #editor.withDiscussion:not(.mobileActivity) form {
+    height: 100%;
+  }
+  .withDiscussion #fields {
+    padding: 0 16px 16px;
+  }
+  .withDiscussion form > .between {
+    padding: 15px 16px 12px;
+    gap: 7px;
+  }
+  .withDiscussion #heading {
+    font-size: 18px;
+  }
+  .withDiscussion #actions {
+    padding: 12px 14px;
+    gap: 6px;
+  }
+  .withDiscussion #actions > button {
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+  #editor .taskMeta button,
+  .taskMeta > span {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .taskMeta {
+    gap: 3px;
+  }
+  .readSection,
+  #taskLinks:not(:empty) {
+    margin-top: 13px;
+    padding-top: 12px;
+  }
+}

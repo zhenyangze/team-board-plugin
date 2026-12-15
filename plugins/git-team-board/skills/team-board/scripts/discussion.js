@@ -90,10 +90,11 @@ function resetWorkspace() {
   space.hidden = true;
   space.replaceChildren();
 }
-function openWorkspace(card, history, comments, batches) {
+function openWorkspace(card, { history, comments, batches, workflow }) {
   const p = project(card.project);
   workspace = {
     card,
+    workflow,
     history,
     batches,
     comments,
@@ -240,15 +241,17 @@ function refreshWorkspace(detail, kind) {
     !current ||
     current.heads.map((h) => h.id).join() !==
       w.card.heads.map((h) => h.id).join();
-  if (stale && current && $("#versionBox"))
-    $("#versionBox").innerHTML = versionPanel(current, w.history, w.batches);
-  if (!stale && kind !== "open")
-    $("#taskLinks").innerHTML = related(current, p, w.batches);
-  $("#discussionError").textContent = stale
-    ? t("任务状态已更新，请重新打开卡片核对")
-    : data.pending
-      ? t("已保存到本地 · 待重试")
-      : "";
+  // Keep the original heads and inputs while the user is editing.
+  if (!w.editMode && current) {
+    w.card = current;
+    drawTaskSummary();
+  }
+  $("#discussionError").textContent =
+    stale && (!current || w.editMode)
+      ? t("任务状态已更新，请重新打开卡片核对")
+      : data.pending
+        ? t("已保存到本地 · 待重试")
+        : "";
   if (w.reply || w.edit) {
     const target = w.posts.get((w.reply || w.edit).id);
     if (!target || target.withdrawn)
@@ -393,7 +396,7 @@ function drawActivity(mode) {
     height = box.scrollHeight,
     atEnd = height - top - box.clientHeight < 30;
   const handoffs = w.history.filter(
-    (e) => !e.discussion && e.kind !== "create",
+    (e) => !e.discussion && !e.automatic_note && e.kind !== "create",
   );
   const files = [
     ...new Set([

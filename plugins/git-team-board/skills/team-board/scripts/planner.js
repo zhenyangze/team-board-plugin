@@ -202,32 +202,35 @@ function related(card, p, batches = []) {
       ? `<div class="badges"><small>${t(label)}</small>${ids.map((id) => (task(id) ? btn("related", esc(task(id).title), id) : btn("archivedTask", esc(taskName(card, id)) + " (" + t("已归档") + ")", id))).join(" ")}</div>`
       : "";
   return (
-    badges(card) +
     links(card.parent ? [card.parent] : [], "父任务") +
-    links(card.children.slice(0, 5), "子任务") +
+    (card.children.length
+      ? btn(
+          "taskTab",
+          t("子任务") + " " + card.children_done + "/" + card.children.length,
+          "tree",
+          "plain",
+        )
+      : "") +
     links(card.depends_on, "前置任务") +
     links(card.dependents, "后续任务") +
     (card.resources.length > 3 ? [] : card.resources)
       .map((id) => {
         const r = resource(id);
         const batch = batches.findLast((b) => b.files.some((f) => f.id === id));
-        if (r && batch) {
-          const entry = batch.files.find((f) => f.id === id);
-          return `<span data-batch="${esc(batch.id)}">${btn("preview", fileIcon(r) + esc(entry.path), id, "linkItem")}</span>`;
-        }
+        if (batch) return "";
         return r
           ? btn("preview", fileIcon(r) + esc(pathLabel(r)), id, "linkItem")
           : "";
       })
-      .join("") +
-    (writable(p) && !card.archived && !card.completed
-      ? btn("subtask", t("＋ 添加子任务"), card.id, "linkItem")
-      : "")
+      .join("")
   );
 }
-function planForm(card = {}) {
-  return `<div class="planRow"><label>${t("优先级")}<select name="priority">${priorities.map((k) => opt(k, priorityLabel(k), card.priority || "P2")).join("")}</select></label>
-    ${input(t("截止日期"), "due", card.due || "", 'type="date"')}</div>
+function planForm(card = {}, field = "") {
+  const priority = `<label>${t("优先级")}<select name="priority">${priorities.map((k) => opt(k, priorityLabel(k), card.priority || "P2")).join("")}</select></label>`;
+  const due = input(t("截止日期"), "due", card.due || "", 'type="date"');
+  if (field === "priority") return priority;
+  if (field === "due") return due;
+  return `<div class="planRow">${priority}${due}</div>
     <div class="pickers">${[
       ["parent", "父任务"],
       ["depends_on", "前置任务"],

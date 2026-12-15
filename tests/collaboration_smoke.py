@@ -134,6 +134,8 @@ def check(tmp):
             click("[data-op=focusFilter][data-id=incoming]")
             assert page.locator(".focusItem").count() == 1
             click(".focusItem")
+            click(".taskMore summary")
+            click(".taskMore [data-id=archive]")
             page.locator("#editor textarea[name=note]").fill("稍后处理")
             page.once("dialog", lambda d: d.dismiss())
             click('#editor [value="archive"]')

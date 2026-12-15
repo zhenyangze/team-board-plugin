@@ -27,26 +27,27 @@ function versionStatus(card, batch, latest) {
     .join(" · ");
 }
 
-function versionPanel(card, history, batches) {
+function versionPanel(card, batches, latestHandoff) {
   if (!batches.length) return "";
   const latest = batches.at(-1);
   const chosen = batches.find((b) => b.id === card.baseline) || latest;
   const inUse = batches.find((b) => b.id === card.adopted);
-  const note = history.find((e) => e.id === chosen.id)?.note;
+  // The initial description and latest handoff already appear next to the version.
+  const note =
+    chosen.id !== card.id &&
+    chosen.id !== latestHandoff?.id &&
+    workspace.batchNotes.get(chosen.id);
   const warnings = [];
   if (chosen !== latest)
     warnings.push(`${t("新上传待核对")} V${latest.number}`);
   if (inUse && chosen !== inUse)
     warnings.push(`${t("当前仍采用")} V${inUse.number}`);
-  const extra =
-    batches.length > 1
-      ? btn(
-          "versions",
-          t("查看版本") + " (" + batches.length + ")",
-          "",
-          "plain",
-        )
-      : "";
+  const extra = btn(
+    "versions",
+    t("查看版本") + " (" + batches.length + ")",
+    "",
+    "plain",
+  );
   return `<section class="versionPanel">
     <div class="versionBar"><strong>${versionStatus(card, chosen, latest === chosen)}</strong>${extra}</div>
     ${warnings.length ? `<div class="warn">${warnings.join(" · ")}</div>` : ""}
