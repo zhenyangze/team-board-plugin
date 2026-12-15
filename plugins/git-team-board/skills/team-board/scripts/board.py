@@ -27,7 +27,8 @@ import subprocess
 import tempfile
 import sys
 from datetime import date, datetime, timezone
-from functools import lru_cache
+from functools import lru_cache, partial
+from concurrent.futures import ThreadPoolExecutor
 
 
 LOCAL = "refs/team-board/local"
@@ -195,71 +196,165 @@ def history_for(head: str, tid: str) -> list:
     return sorted(records, key=order)
 
 
-def inbox_state(records: list) -> list:
-    seen, archived = set(), set()
+def tree_values(tree, prefix):
+    for path, _, event in storage.values(git, storage.files(git, tree)):
+        yield prefix + "/" + path, event
+
+
+@lru_cache(maxsize=1)
+def message_files(tree):
+    return storage.files(git, tree)
+
+
+# Warm large inboxes after the first screen, outside the Git transaction.
+# Capture the repository and immutable object IDs before releasing the lock.
+_mail_reader = ThreadPoolExecutor(max_workers=1)
+
+
+@lru_cache(maxsize=1)
+def message_job(repo, tree, email):
+    return _mail_reader.submit(
+        messages, partial(settings.run, repo=repo), message_files(tree), email
+    )
+
+
+def messages(read_git, paths, email):
     result = []
+    for _, _, event in storage.values(read_git, paths):
+        check(event)
+        require(email in event["to"], "消息收件人不匹配")
+        if event.get("discussion"):
+            event = dict(event, note="", attachments=[])
+        if not event.get("discussion") and bundles.attachments(event):
+            event = dict(event, attachment_count=len(bundles.attachments(event)))
+        if event.get("delivery"):
+            event = {k: v for k, v in event.items() if k != "delivery"}
+        result.append(event)
+    return sorted(result, key=order, reverse=True)
+
+
+@lru_cache(maxsize=1)
+def mail_flags(receipts, email):
+    seen, archived = set(), set()
+    records = [e for _, e in tree_values(receipts, "receipts")]
     for event in sorted(records, key=order):
         check(event)
         kind = event["kind"]
-        if kind in ("read", "file", "unfile"):
-            require(event["by"] == identity(), "回执身份不匹配")
-            if kind == "unfile":
-                archived.difference_update(event["messages"])
-            else:
-                (seen if kind == "read" else archived).update(event["messages"])
+        require(
+            kind in ("read", "file", "unfile") and event["by"] == email,
+            "回执身份不匹配",
+        )
+        if kind == "unfile":
+            archived.difference_update(event["messages"])
         else:
-            require(identity() in event["to"], "消息收件人不匹配")
-            if event.get("discussion"):
-                event = dict(event, note="", attachments=[])
-            if not event.get("discussion") and bundles.attachments(event):
-                event = dict(event, attachment_count=len(bundles.attachments(event)))
-            if event.get("delivery"):
-                event = {k: v for k, v in event.items() if k != "delivery"}
-            result.append(event)
-    return [
-        dict(e, read=e["id"] in seen, archived=e["id"] in archived)
-        for e in reversed(result)
-    ]
+            (seen if kind == "read" else archived).update(event["messages"])
+    return seen, archived
 
 
-@lru_cache(maxsize=3)
-def overview(head: str, email: str, include_archive: bool) -> dict:
-    paths = ["projects/", "catalog/", "directory/", f"people/{storage.member(email)}/"]
-    if include_archive:
-        paths.append("archive/")
-    else:
-        paths.append("links/")
-    records = []
-    projects, tasks, mail, links, roles, items = [], [], [], [], [], []
-    for path, _, e in storage.values(git, storage.files(git, head, *paths)):
-        if path.startswith("directory/"):
-            check(e)
-            require(storage.projection(e) == [path], "成员目录路径错误")
-            records.append(e)
-        elif path.startswith("links/"):
-            links.append(e)
-        elif path.startswith("people/"):
-            mail.append(e)
-        elif "/roles/" in path or "/library/" in path:
-            check(e)
-            (roles if e["kind"] == "role" else items).append(e)
-        elif path.endswith("/project.json"):
+@lru_cache(maxsize=1)
+def mailbox(inbox, receipts, email):
+    seen, archived = mail_flags(receipts, email)
+    try:
+        rows = message_job(REPO, inbox, email).result()
+    except Exception:
+        message_job.cache_clear()
+        raise
+    return [dict(e, read=e["id"] in seen, archived=e["id"] in archived) for e in rows]
+
+
+@lru_cache(maxsize=1)
+def projects_and_cards(tree):
+    projects, tasks = [], []
+    for path, e in tree_values(tree, "projects"):
+        if path.endswith("/project.json"):
             check(e)
             projects.append(project_record(e))
         else:
-            require(
-                storage.card_path(e) == path
-                and re.fullmatch("[0-9a-f]{16}", e["project"]),
-                "任务路径错误",
-            )
-            e.update(planning.fields(e))
-            for h in e["heads"]:
-                h.update(planning.fields(h, e))
-            tasks.append(e)
+            tasks.append(validate_card(path, e))
+    return projects, tasks
+
+
+def validate_card(path, e):
+    require(
+        storage.card_path(e) == path and re.fullmatch("[0-9a-f]{16}", e["project"]),
+        "任务路径错误",
+    )
+    e.update(planning.fields(e))
+    for h in e["heads"]:
+        h.update(planning.fields(h, e))
+    return e
+
+
+@lru_cache(maxsize=3)
+def overview(head: str, email: str, include_archive: bool, counts_only=False) -> dict:
+    # Key expensive projections by immutable Git subtrees. Reading mail changes
+    # receipts, not the task graph. Opening archives reuses the active cards.
+    person = f"people/{storage.member(email)}"
+    extra = "archive" if include_archive else "links"
+    paths = [
+        "projects",
+        "catalog",
+        "directory",
+        extra,
+        person + "/inbox",
+        person + "/receipts",
+    ]
+    trees = {}
+    if head:
+        for row in git("ls-tree", head, "--", *paths).splitlines():
+            meta, path = row.split(b"\t", 1)
+            _, kind, oid = meta.split()
+            require(kind == b"tree", "分支包含非看板文件，请检查仓库和分支")
+            trees[path.decode()] = oid.decode()
+    base = board_catalog(
+        email,
+        extra,
+        trees.get("projects", ""),
+        trees.get("catalog", ""),
+        trees.get(extra, ""),
+    )
+    projects = [p.copy() for p in base["projects"]]
+    profiles = directory.apply(projects, directory_records(trees.get("directory", "")))
+    catalog = dict(base, projects=projects, directory=profiles)
+    inbox, receipts = trees.get(paths[4], ""), trees.get(paths[5], "")
+    if counts_only:
+        # Notification projection filenames are event IDs. The initial screen
+        # only needs a badge, so leave message bodies in Git until needed.
+        seen, archived = mail_flags(receipts, email)
+        ids = (path.rsplit("/", 1)[-1][:-5] for path in message_files(inbox))
+        unread = sum(key not in seen and key not in archived for key in ids)
+        return dict(catalog, inbox=[], unread=unread, inbox_tree=inbox)
+    return dict(catalog, inbox=mailbox(inbox, receipts, email))
+
+
+@lru_cache(maxsize=1)
+def directory_records(tree):
+    records = []
+    for path, e in tree_values(tree, "directory"):
+        check(e)
+        require(storage.projection(e) == [path], "成员目录路径错误")
+        records.append(e)
+    return records
+
+
+@lru_cache(maxsize=2)
+def board_catalog(email, extra, active, catalog, related):
+    raw_projects, raw_tasks = projects_and_cards(active)
+    projects = [dict(p, members={}) for p in raw_projects]
+    tasks = [card.copy() for card in raw_tasks]
+    links, roles, items = [], [], []
+    for path, e in tree_values(related, extra):
+        if extra == "links":
+            links.append(e)
+        else:
+            tasks.append(validate_card(path, e))
+    for path, e in tree_values(catalog, "catalog"):
+        require("/roles/" in path or "/library/" in path, "任务路径错误")
+        check(e)
+        (roles if e["kind"] == "role" else items).append(e)
     library.apply_roles(projects, roles, email)
     planning.summarize(tasks, links, projects)
     return dict(
-        directory=directory.apply(projects, records),
         archived_links=links,
         library=sorted(items, key=lambda e: (e["kind"], e["name"], e["id"])),
         projects=sorted(projects, key=lambda p: p["name"]),
@@ -267,32 +362,138 @@ def overview(head: str, email: str, include_archive: bool) -> dict:
             tasks,
             key=lambda t: (t["priority"], t["due"] or "9999-12-31", -t["seq"], t["id"]),
         ),
-        inbox=inbox_state(mail),
     )
 
 
-def snapshot(include_archive=False, compact=False) -> dict:
+def message_summary(item, index):
+    target = index.get(item.get("task", item["id"]))
+    if not target:
+        return item
+    return dict(
+        item,
+        project=target["project"],
+        task_title=target["title"],
+        task_archived=bool(target["archived"]),
+    )
+
+
+def unread_count(view):
+    return sum(not e["read"] and not e["archived"] for e in view["inbox"])
+
+
+@lru_cache(maxsize=1)
+def mail_targets(head, email):
+    view = overview(head, email, False)
+    return {t["id"]: t for key in ("archived_links", "tasks") for t in view[key]}
+
+
+def list_page(head, kind, fields):
+    """Filter the complete revision before returning a bounded slice."""
+    offset = fields.get("offset", 0)
+    require(type(offset) is int and offset >= 0, "无效的分页位置")
+    query = fields.get("query", "").strip().lower()
+    archive = kind == "archive-page"
+    view = overview(head, identity(), archive, counts_only=archive)
+    results = []
+    if archive:
+        projects = {p["id"]: p for p in view["projects"]}
+        facet = fields.get("facet", "")
+        total = completed = matched = 0
+        for card in view["tasks"]:
+            if not card["archived"]:
+                continue
+            total += 1
+            completed += card["completed"]
+            if facet and not (
+                facet == card["priority"]
+                or (facet == "child" and card["parent"])
+                or (facet == "blocked" and card["blocked"])
+            ):
+                continue
+            if query:
+                p = projects[card["project"]]
+                email = card["owner"]
+                name = (
+                    p["member_names"].get(email)
+                    or view["directory"].get(email)
+                    or (CONFIG["name"] if email == identity() else "")
+                )
+                if (
+                    query
+                    not in " ".join(
+                        (
+                            "#" + card["id"],
+                            card["title"],
+                            card["latest"]["note"],
+                            p["name"],
+                            card["archived"],
+                            email,
+                            name,
+                        )
+                    ).lower()
+                ):
+                    continue
+            if offset <= matched < offset + 30:
+                results.append(card.copy())
+            matched += 1
+        collaboration.annotate(results, view["projects"], identity(), date.today())
+        return dict(
+            items=results,
+            total=total,
+            completed=completed,
+            matched=matched,
+            more=matched > offset + len(results),
+        )
+    index = mail_targets(head, identity())
+    project = fields.get("project")
+    for e in view["inbox"]:
+        if e["archived"] != bool(fields.get("filed")) or (
+            fields.get("unread") and e["read"]
+        ):
+            continue
+        row = message_summary(e, index)
+        if project and row.get("project") != project:
+            continue
+        if (
+            query
+            and query
+            not in " ".join(
+                (
+                    row["author"],
+                    row["by"],
+                    row.get("task_title", ""),
+                    row.get("note", ""),
+                    row.get("task", row["id"]),
+                )
+            ).lower()
+        ):
+            continue
+        if offset:
+            offset -= 1
+            continue
+        if len(results) == 30:
+            return dict(items=results, more=True)
+        results.append(
+            dict(row, note=row["note"][:200], truncated=len(row["note"]) > 200)
+        )
+    return dict(items=results, more=False)
+
+
+def snapshot(include_archive=False, compact=False, paged=False) -> dict:
     if settings.load() != CONFIG:
         connect()
     head, track = (ref(LOCAL), ref(TRACK)) if REPO else ("", "")
-    view = overview(head, identity(), include_archive).copy()
+    view = overview(head, identity(), include_archive, counts_only=paged).copy()
     links = view.pop("archived_links")
     today = date.today()
     view["tasks"] = [t.copy() for t in view["tasks"]]
     collaboration.annotate(view["tasks"], view["projects"], identity(), today)
-    index = {t["id"]: t for t in [*links, *view["tasks"]]}
-    mail = []
-    for item in view["inbox"]:
-        target = index.get(item.get("task", item["id"]))
-        if target:
-            item = dict(
-                item,
-                project=target["project"],
-                task_title=target["title"],
-                task_archived=bool(target["archived"]),
-            )
-        mail.append(item)
-    view["inbox"] = mail
+    if paged:
+        view.pop("inbox_tree")
+        view["pins"] = languages.pins(settings.connection(CONFIG))
+    else:
+        index = {t["id"]: t for t in [*links, *view["tasks"]]}
+        view["inbox"] = [message_summary(item, index) for item in view["inbox"]]
     if compact:
         view = {
             **view,
@@ -507,6 +708,8 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             )
         require(ids, "没有符合条件的消息")
         event["messages"] = sorted(ids)[:10000]
+        if receipt is not None and fields.get("paged"):
+            receipt["affected"] = event["messages"]
     elif kind == "message":
         require(recipients, "请指定收件人")
         event.update(note=clean(fields["note"], 30000), to=sorted(recipients))
@@ -1014,6 +1217,13 @@ def action(kind: str, fields: dict) -> dict:
             fields["connection"] == settings.connection(CONFIG),
             "连接已切换，请刷新看板",
         )
+    if kind == "pin":
+        require(re.fullmatch("[0-9a-f]{16}", fields["project"]), "找不到项目")
+        return dict(
+            pins=languages.pins(
+                settings.connection(CONFIG), fields["project"], fields["pinned"]
+            )
+        )
     if kind in ("language", "density"):
         languages.save(fields[kind], kind)
         return {kind: fields[kind]}
@@ -1031,9 +1241,9 @@ def action(kind: str, fields: dict) -> dict:
 
 def task_context(head: str, tid: str):
     history = history_for(head, tid)
-    view = overview(head, identity(), False)
+    view = overview(head, identity(), False, counts_only=True)
     if any(t["id"] == tid for t in view["archived_links"]):
-        view = overview(head, identity(), True)
+        view = overview(head, identity(), True, counts_only=True)
     result = delivery.context(view, tid, discussion.detail(history))
     result.update(me=identity(), revision=head, pending=head != ref(TRACK))
     return result, view
@@ -1111,7 +1321,11 @@ def dispatch(kind: str, fields: dict) -> dict:
         # Opening a card can race the initial background pull. Serve matching
         # metadata only on a stale open. Never refresh a draft's expected heads.
         if stale:
-            result["board"] = snapshot(bool(fields.get("archives")), compact=True)
+            result["board"] = snapshot(
+                bool(fields.get("archives")),
+                compact=True,
+                paged=fields.get("paged", False),
+            )
         return result
     if "revision" in fields and kind not in (
         *discussion.WRITES,
@@ -1130,6 +1344,8 @@ def dispatch(kind: str, fields: dict) -> dict:
         "create",
     ):
         require(fields["revision"] == head, "本地看板已变化，请刷新后重试")
+    if kind in ("mail-page", "archive-page"):
+        return list_page(head, kind, fields)
     if kind == "report":
         return reports.build(git, head, overview(head, identity(), True), fields)
     if kind in ("download", "preview"):
@@ -1190,7 +1406,14 @@ def dispatch(kind: str, fields: dict) -> dict:
     if kind == "pull":
         return dict(message=pull(head))
     if kind in ("sync", "push"):
-        return synchronize()
+        result = synchronize()
+        if fields.get("paged") and result["synced"]:
+            tree = overview(result["revision"], identity(), False, counts_only=True)[
+                "inbox_tree"
+            ]
+            if tree:
+                message_job(REPO, tree, identity())
+        return result
     require(
         kind
         in (
@@ -1217,8 +1440,15 @@ def dispatch(kind: str, fields: dict) -> dict:
     )
     receipt = {}
     key = edit(head, kind, fields, receipt)
+    saved_head = (
+        ref(LOCAL)
+        if kind in ("read", "file", "unfile") and fields.get("paged")
+        else None
+    )
     # Delivery may fail after commit. Never ask the caller to replay the edit.
     result = dict(id=key, **receipt, **synchronize(saved=True))
+    if saved_head and result["revision"] == saved_head:
+        result["unread"] = unread_count(overview(saved_head, identity(), False))
     if kind in discussion.WRITES and "connection" in fields:
         result["detail"] = discussion.detail(history_for(ref(LOCAL), fields["task"]))
     return result
@@ -1252,7 +1482,10 @@ def synchronize(saved: bool = False) -> dict:
         message = (
             "已同步到 " + CONFIG["branch"] if head else "已连接，首次保存将创建看板分支"
         )
-        if any(t["conflict"] for t in overview(head, identity(), False)["tasks"]):
+        if any(
+            t["conflict"]
+            for t in overview(head, identity(), False, counts_only=True)["tasks"]
+        ):
             message += "，并发修改已保留，请确认标记的任务"
         return dict(message=message, synced=True, revision=head)
     except (

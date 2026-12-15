@@ -35,6 +35,22 @@ def save(value: str, key: str = "language") -> None:
     os.replace(f.name, settings.HOME / key)
 
 
+def pins(connection, project=None, pinned=False):
+    """Device-only navigation preferences, scoped to the configured board."""
+    path = settings.HOME / ("pins-" + connection)
+    rows = path.read_text().splitlines() if path.exists() else []
+    if project is not None:
+        rows = [i for i in rows if i != project]
+        if pinned:
+            rows.insert(0, project)
+        with tempfile.NamedTemporaryFile(
+            dir=settings.HOME, mode="w", delete=False
+        ) as f:
+            f.write("\n".join(rows))
+        os.replace(f.name, path)
+    return rows
+
+
 def current() -> str:
     pref = preference()
     if pref != "auto":
@@ -57,16 +73,16 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
-    "update-file":"更新附件",
-    "unlink-file":"移除附件关联",
+    "update-file": "更新附件",
+    "unlink-file": "移除附件关联",
     "bundle": "下载附件 ZIP",
     "baseline": "设为定稿",
     "adopt": "确认采用",
     "update": "从 GitHub 更新本机插件",
     "progress": "记录任务进度或提交验收",
-    "context":"读取任务交付上下文",
-    "complete":"完成任务并提交成果",
-    "handoff":"转交任务",
+    "context": "读取任务交付上下文",
+    "complete": "完成任务并提交成果",
+    "handoff": "转交任务",
     "tree": "查看子任务树",
     "comments": "查看讨论",
     "comment": "发表评论",

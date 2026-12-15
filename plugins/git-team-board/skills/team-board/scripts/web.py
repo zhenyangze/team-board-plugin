@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
 from datetime import date
@@ -52,7 +53,16 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
             pass
 
         def send(self, content, mime="application/json", status=200, *, prototype=None):
+            compress = (
+                mime == "application/json"
+                and len(content) > 65536
+                and "gzip" in self.headers.get("Accept-Encoding", "")
+            )
+            if compress:
+                content = gzip.compress(content, compresslevel=1)
             self.send_response(status)
+            if compress:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
@@ -165,7 +175,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         result["prototype"] = sessions.add(
                             manifest, payload["connection"]
                         )
-                    if kind in ("report", "preview", "density", "brief"):
+                    if kind in ("report", "preview", "density", "brief", "pin"):
                         self.send(json.dumps(result).encode())
                         return
                     if kind == "download":
@@ -181,15 +191,23 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     )
                     response = (
                         result
-                        if unchanged or kind in ("detail", "mail")
+                        if unchanged
+                        or "unread" in result
+                        or kind in ("detail", "mail", "mail-page", "archive-page")
                         else {
                             "board": snapshot(
-                                bool(payload.get("archives")), compact=True
+                                bool(payload.get("archives")),
+                                compact=True,
+                                paged=payload.get("paged", False),
                             ),
                             **result,
                         }
                     )
-                self.send(json.dumps(response).encode())
+                self.send(
+                    json.dumps(
+                        response, ensure_ascii=False, separators=(",", ":")
+                    ).encode()
+                )
             except (
                 AttributeError,
                 ValueError,
