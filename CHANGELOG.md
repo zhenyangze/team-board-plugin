@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.14.0 — 2026-12-15
+
+- Open an HTML task attachment with its own version of styles, scripts, images and linked pages. Switch between phone, desktop and sidebar sizes. Standalone library HTML remains static.
+- Browse visible Excel sheets in workbook order and PowerPoint slides in presentation order. Show tables and embedded images in Word and PowerPoint previews.
+- Fit PDF pages to the sidebar. Use local Poppler when the browser has no PDF viewer. Original downloads and CLI preview output formats remain available.
+
 ## 1.13.0 — 2026-12-14
 
 - Collapse long attachment lists and compare uploads by relative path. Download one version or all task files as a ZIP in the browser or CLI.

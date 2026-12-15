@@ -124,7 +124,7 @@ team-board bundle TID --batch baseline --output approved.zip
 team-board bundle TID --output all.zip
 ```
 
-Read context again before each write. Use `batches[].id` for BATCH_ID and repeat `--expected` for every current `task.heads[].id`. Use separate accounts for approval and adoption as appropriate. The ZIP selector also accepts a batch ID or `latest`. Choose a new output file. Browser previews still disable scripts and external resources.
+Read context again before each write. Use `batches[].id` for BATCH_ID and repeat `--expected` for every current `task.heads[].id`. Use separate accounts for approval and adoption as appropriate. The ZIP selector also accepts a batch ID or `latest`. Choose a new output file. Click the HTML attachment to open the prototype. Choose Phone for a 390 px viewport, Desktop for the full window, or Fit to return to the sidebar.
 
 ### Use files from another computer
 
@@ -377,15 +377,15 @@ Choose **Preview** in **Library** or select a linked item on a task. The right s
 
 | Format | Preview |
 | --- | --- |
-| HTML, HTM | Isolated static page or source. Inline styles and some embedded images are supported. Scripts, external resources, and navigation are disabled |
+| HTML, HTM | Sandboxed task prototypes support relative links to stylesheets, scripts, images, fonts and other pages in the same upload. Standalone library uploads remain static. Both offer source view |
 | MP4, M4V, WebM, MOV, OGV | Browser video player with playback and seeking |
 | MP3, WAV, M4A, AAC, OGG, Opus, FLAC, WebA | Browser audio controls |
-| PNG, JPEG, WebP, GIF, AVIF, BMP, PDF | Image or browser PDF viewer |
+| PNG, JPEG, WebP, GIF, AVIF, BMP, PDF | Image or browser PDF viewer. Browsers without a viewer can use local Poppler for one page at a time |
 | Markdown, text, code, JSON, logs | Basic Markdown formatting or plain text |
-| CSV, TSV, XLSX | Up to 150 rows and 32 columns. XLSX uses stored values from the lowest-numbered worksheet |
-| DOCX, PPTX | Paragraph text, up to 40 slides. Charts and complex layouts are omitted |
+| CSV, TSV, XLSX | Up to 150 rows and 32 columns. Switch visible worksheets in workbook order. XLSX shows cached values or formula text when no result is stored |
+| DOCX, PPTX | Text, tables and embedded images. Word headings and manual page separators. One slide at a time for PowerPoint. Complex layouts, animations and some charts are omitted |
 
-Previews run locally. Text and HTML previews read up to 128 KiB. Office previews process up to 4 MiB of relevant XML. Audio and video load the full file on demand. Codec and PDF support depend on the browser.
+Previews run locally. Only open interactive prototypes you trust. Use relative paths. Remote scripts and images, API calls and form submissions are restricted. Reopen the attachment to renew a preview after 30 minutes. Source and text views show up to 128 KiB. Each Office request reads up to 4 MiB of XML and 3 MiB of embedded images. Download older DOC, PPT and XLS files to view them. Audio and video load the full file on demand. Codec and PDF support depend on the browser.
 
 `team-board preview FILE_ID` returns text, HTML source, or table data as JSON. Check `truncated` for partial results. Images, PDFs, and media can return `kind=unsupported` in the CLI. Open them in the UI or download the original.
 
@@ -445,12 +445,13 @@ python3 -B tests/ui_smoke.py
 python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py
+python3 -B tests/office_smoke.py
 python3 -B tests/collaboration_smoke.py
 python3 -B tests/prototype_smoke.py
 python3 -B tests/discussion_smoke.py
 python3 -B tests/update_smoke.py
 ```
 
-The update smoke test uses Codex CLI with a disposable home and a local Git remote. Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
+The update smoke test uses Codex CLI with a disposable home and a local Git remote. Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The Office test uses openpyxl, python-docx, python-pptx and PyMuPDF to create fixtures. Use Chrome or Chromium with Poppler for PDF testing. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
 
 To refresh the screenshots with fictional projects in temporary repositories, run `python3 -B scripts/generate-screenshots.py`. Add `--lang en` or `--lang zh-CN` for one language. The script uses the same Playwright and Chromium setup as the browser tests.

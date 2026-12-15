@@ -222,7 +222,7 @@ team-board bundle TID --batch baseline --output approved.zip
 team-board bundle TID --output all.zip
 ```
 
-每次写入前读取最新上下文，用 `batches[].id` 替换 BATCH_ID，为每个 `task.heads[].id` 传一次 `--expected`。定稿和采用由各自的账号操作。`--batch` 也可指定版本编号或 `latest`。输出路径必须尚不存在。网页预览继续禁用脚本和外部资源。
+每次写入前读取最新上下文，用 `batches[].id` 替换 BATCH_ID，为每个 `task.heads[].id` 传一次 `--expected`。定稿和采用由各自的账号操作。`--batch` 也可指定版本编号或 `latest`。输出路径必须尚不存在。在任务附件里点 HTML 即可预览原型。选择「手机」查看 390 像素宽的布局，选择「桌面」展开到整个窗口。回到「自适应」可恢复侧栏。
 
 ### 换电脑后找回任务文件
 
@@ -361,15 +361,15 @@ team-board change TID --clear-resources --note "解除关联，资料仍保留"
 
 | 文件 | 预览方式 |
 | --- | --- |
-| HTML、HTM | 切换静态页面与源码。隔离预览保留内联样式和部分内嵌图片，禁用脚本、外部资源和交互跳转 |
+| HTML、HTM | 任务原型在隔离环境中运行，支持同一版的相对路径、样式、脚本、图片、字体和页面跳转。独立上传到资料库的 HTML 仅静态显示。均可切换源码 |
 | MP4、M4V、WebM、MOV、OGV | 浏览器播放器，手动播放、暂停和拖动进度 |
 | MP3、WAV、M4A、AAC、OGG、Opus、FLAC、WebA | 浏览器音频控件 |
-| PNG、JPEG、WebP、GIF、AVIF、BMP、PDF | 图片或浏览器内置 PDF 阅读器 |
+| PNG、JPEG、WebP、GIF、AVIF、BMP、PDF | 图片或浏览器内置 PDF 阅读器。没有内置阅读器时可使用本机 Poppler 逐页查看 |
 | Markdown、文本、代码、JSON、日志 | 简单 Markdown 排版或纯文本，HTML 以外的代码按原文展示 |
-| CSV、TSV、XLSX | 表格最多 150 行 × 32 列，XLSX 取编号最小的工作表，读取已存值 |
-| DOCX、PPTX | 段落文本，幻灯片最多 40 页。省略图表及复杂排版 |
+| CSV、TSV、XLSX | 表格最多 150 行 × 32 列，XLSX 按原顺序切换可见工作表，读取已存值，无缓存结果时显示公式 |
+| DOCX、PPTX | 显示文字、表格和嵌入图片。Word 显示标题和手动分页分隔线，PPT 逐页查看。省略复杂排版、动画及部分图表 |
 
-预览在本机处理。文本和 HTML 最多读取开头 128 KiB，Office 只解析合计 4 MiB 以内的相关 XML。浏览器支持的音视频编码和 PDF 能力各有不同，无法预览时可下载原件。音视频按需读取整个文件，仍受单文件 20 MiB 限制。
+预览在本机处理。请只打开信任的交互原型。请使用相对路径，外部脚本、远程图片、接口请求和表单提交受限。交互链接 30 分钟后过期，重新点附件即可刷新。源码和文本最多显示开头 128 KiB。每次 Office 预览最多解析 4 MiB 相关 XML 和 3 MiB 嵌入图片。旧版 DOC、PPT、XLS 请下载原文件。浏览器支持的音视频编码和 PDF 能力各有不同，无法预览时可下载原件。音视频按需读取整个文件，仍受单文件 20 MiB 限制。
 
 命令行 `team-board preview FILE_ID [--cached]` 返回文本、HTML 源码或表格 JSON，`truncated` 表示截断。图片、PDF、音视频等需要图形界面的格式会返回 `kind=unsupported`，可用 `download` 保存。
 
@@ -401,6 +401,8 @@ team-board report PID --csv > team-report.csv
 ## 开发验证
 
 在插件仓库根目录运行 `python3 -B -m unittest discover -s tests -v` 和 `python3 -B tests/scale_smoke.py`。浏览器验证运行 `python3 -B tests/ui_smoke.py`、`python3 -B tests/density_smoke.py` 和 `python3 -B tests/library_smoke.py`，需要 Playwright 与 Chromium，可通过 BROWSER_BIN 指定浏览器程序。测试都使用临时 Git 仓库。
+Office 侧栏测试运行 `python3 -B tests/office_smoke.py`，样例生成需要 openpyxl、python-docx、python-pptx 和 PyMuPDF。使用 Chrome 或带 Poppler 的 Chromium 进行 PDF 测试。
+
 侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
 跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
 

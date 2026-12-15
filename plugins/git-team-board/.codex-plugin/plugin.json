@@ -1,7 +1,7 @@
 {
   "name": "git-team-board",
   "description": "Track projects on a shared Git branch. When you ask Codex to work on a board task, it records progress, blockers, review requests, and verified deliveries with files and commit references. Resume a teammate's work from Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "interface": {
     "displayName": "Git Team Board",
     "shortDescription": "Track tasks and handoffs",
