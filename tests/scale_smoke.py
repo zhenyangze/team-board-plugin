@@ -65,7 +65,7 @@ def run(tmp):
                 kind="archive",
                 seq=i + 3,
                 task=key,
-                id=f"{i:016x}",
+                id=f"{i + 15000:016x}",
                 parents=[key],
                 owner="",
                 stage="待办",
