@@ -29,6 +29,9 @@ def authorize(project: dict, kind: str) -> None:
 
 def apply_roles(projects: list, events: list, email: str) -> None:
     index = {p["id"]: p for p in projects}
+    for p in projects:
+        p["member_names"] = {}
+        p["assignment_mode"] = "open"
     for e in sorted(events, key=lambda x: (x["seq"], x["id"])):
         p = index[e["project"]]
         if e["by"] != p["creator"]:
@@ -37,8 +40,11 @@ def apply_roles(projects: list, events: list, email: str) -> None:
             p["default_role"] = e["role"]
         elif e["role"] == "inherit":
             p["members"].pop(e["subject"], None)
+            p["member_names"].pop(e["subject"], None)
         else:
             p["members"][e["subject"]] = e["role"]
+            if "display_name" in e:
+                p["member_names"][e["subject"]] = e["display_name"]
     for p in projects:
         p["role"] = effective_role(p, email)
 
@@ -56,6 +62,8 @@ def role_summary(project: dict, email: str) -> dict:
         creator=project["creator"],
         default_role=project["default_role"],
         members=project["members"],
+        assignment_mode=project["assignment_mode"],
+        member_names=project["member_names"],
         email=email,
         role=effective_role(project, email),
     )

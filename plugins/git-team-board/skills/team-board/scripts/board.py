@@ -8,6 +8,7 @@ import bundles
 import shutil
 import collaboration
 import discussion
+import directory
 import delivery
 import workflow
 import updater
@@ -223,14 +224,19 @@ def inbox_state(records: list) -> list:
 
 @lru_cache(maxsize=3)
 def overview(head: str, email: str, include_archive: bool) -> dict:
-    paths = ["projects/", "catalog/", f"people/{storage.member(email)}/"]
+    paths = ["projects/", "catalog/", "directory/", f"people/{storage.member(email)}/"]
     if include_archive:
         paths.append("archive/")
     else:
         paths.append("links/")
+    records = []
     projects, tasks, mail, links, roles, items = [], [], [], [], [], []
     for path, _, e in storage.values(git, storage.files(git, head, *paths)):
-        if path.startswith("links/"):
+        if path.startswith("directory/"):
+            check(e)
+            require(storage.projection(e) == [path], "成员目录路径错误")
+            records.append(e)
+        elif path.startswith("links/"):
             links.append(e)
         elif path.startswith("people/"):
             mail.append(e)
@@ -253,6 +259,7 @@ def overview(head: str, email: str, include_archive: bool) -> dict:
     library.apply_roles(projects, roles, email)
     planning.summarize(tasks, links, projects)
     return dict(
+        directory=directory.apply(projects, records),
         archived_links=links,
         library=sorted(items, key=lambda e: (e["kind"], e["name"], e["id"])),
         projects=sorted(projects, key=lambda p: p["name"]),
@@ -355,6 +362,59 @@ def advance(head: str, new: str) -> None:
     git("update-ref", "--no-deref", LOCAL, new, head)
 
 
+def profile_files(seq: int) -> dict:
+    profile = dict(
+        kind="profile",
+        id=secrets.token_hex(8),
+        version=1,
+        by=identity(),
+        author=CONFIG["name"],
+        seq=seq,
+        note="成员登记",
+        at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+    blob = storage.object_id(git, profile)
+    return {
+        path: blob
+        for path in [storage.event_path(profile), *storage.projection(profile)]
+    }
+
+
+def register_profile() -> dict:
+    # Never publish pending local work as a side effect of editing settings.
+    saved = dict(message="插件设置已保存")
+    if ref(LOCAL) != ref(TRACK):
+        return dict(message="设置已保存，请先同步本地更改")
+    for attempt in range(2):
+        try:
+            pull(ref(LOCAL))
+            head = ref(LOCAL)
+            if head != ref(TRACK):
+                return saved
+            view = overview(head, identity(), False)
+            if identity() in view["directory"]:
+                return saved
+            seq = int(datetime.now(timezone.utc).timestamp() * 1000000)
+            new = commit_events(profile_files(seq), [head], "board: register member")
+            # Advance only on success. A read-only Git account can still pull.
+            git(
+                "push",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                CONFIG["url"],
+                f"{new}:{REMOTE}",
+            )
+            advance(head, new)
+            git("update-ref", "--no-deref", TRACK, new)
+            return dict(message="设置已保存，成员已登记", synced=True)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            if attempt:
+                return dict(
+                    message="设置已保存，成员登记未同步，请检查连接和仓库写权限",
+                    synced=False,
+                )
+
+
 def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str:
     view = overview(head, identity(), kind == "restore")
     previous = []
@@ -450,8 +510,21 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     elif kind == "message":
         require(recipients, "请指定收件人")
         event.update(note=clean(fields["note"], 30000), to=sorted(recipients))
+    elif kind == "assignment-mode":
+        project = library.project_for(view, fields["project"])
+        library.authorize(project, "role")
+        require(fields["mode"] in ("strict", "open"), "无效的分配模式")
+        event.update(project=project["id"], mode=fields["mode"], note="任务分配模式")
     elif kind in library.KINDS:
         library.populate(event, fields, view, git)
+        if (
+            kind == "role"
+            and event["subject"] != "*"
+            and event["role"] != "inherit"
+            and "display_name" in fields
+        ):
+            name = fields["display_name"]
+            event["display_name"] = directory.display_name(name) if name else ""
     elif kind == "project":
         name = clean(fields["name"])
         require(not any(p["name"] == name for p in view["projects"]), "同名项目已存在")
@@ -475,13 +548,22 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                 title=clean(fields["title"]),
                 project=project["id"],
                 stage=project["stages"][0],
-                owner=clean(fields.get("owner", ""), empty=True).lower(),
+                owner=directory.resolve(
+                    view, project, clean(fields.get("owner", ""), empty=True)
+                ),
             )
         else:
             task = next((t for t in view["tasks"] if t["id"] == fields["task"]), None)
             require(task, "找不到任务")
             project = library.project_for(view, task["project"])
             library.authorize(project, kind)
+            if operation == "change" and "owner" in fields:
+                fields = dict(
+                    fields,
+                    owner=directory.resolve(
+                        view, project, clean(fields["owner"], empty=True)
+                    ),
+                )
             if operation in delivery.WRITES:
                 require(not task["conflict"], "请先解决冲突")
                 require(not task["completed"], "任务已完成，请先重新打开")
@@ -503,7 +585,8 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                         fields, stage=project["stages"][-1], owner=task["owner"]
                     )
                 else:
-                    owner = settings.address(fields["owner"])
+                    owner = directory.resolve(view, project, fields["owner"])
+                    require(owner, "请选择其他接手人")
                     require(owner != task["owner"] and owner != me, "请选择其他接手人")
                     fields = dict(fields, stage=task["stage"], owner=owner)
                 fields["resources"] = sorted(
@@ -640,6 +723,10 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     != "viewer",
                     "该负责人是只读成员，请先调整项目角色",
                 )
+                require(
+                    directory.eligible(project, event["owner"]),
+                    "严格模式下只能分配给已列名的可写项目成员",
+                )
                 if event["owner"] != me and event["stage"] != project["stages"][-1]:
                     event["request_acceptance"] = True
             if task and task["conflict"] and kind == "change":
@@ -765,6 +852,8 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             )
             planning.validate_change(card, task, project, validation_view)
         write_card(changes, card, task)
+    if me not in view["directory"]:
+        changes.update(profile_files(event["seq"]))
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
     advance(head, new)
     if receipt is not None and operation in ("create", "change") and uploads:
@@ -931,11 +1020,12 @@ def action(kind: str, fields: dict) -> dict:
     if kind == "configure":
         settings.save(fields)
         connect()
-        return dict(message="插件设置已保存")
     require(REPO, "请先配置插件的 Git 仓库")
     # Serialise the pull/merge/push transaction across CLI and UI processes.
     with (REPO / "board.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if kind == "configure":
+            return register_profile()
         return dispatch(kind, fields)
 
 
@@ -982,13 +1072,26 @@ def dispatch(kind: str, fields: dict) -> dict:
             *discussion.WRITES,
         )
         or ("expected" in fields and kind in ("change", "restore"))
-        or (kind == "create" and fields.get("owner"))
+        or (kind in ("create", "change") and fields.get("owner"))
+        or kind in ("role", "assignment-mode")
         or (kind in ("create", "change") and fields.get("files"))
     ):
         # Recheck the live assignment under the same lock as the write.
         try:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
+            if kind in ("role", "assignment-mode", "handoff") or (
+                kind in ("create", "change")
+                and fields.get("owner")
+                and (
+                    kind == "create"
+                    or not any(
+                        c["id"] == fields["task"] and c["owner"] == fields["owner"]
+                        for c in overview(head, identity(), False)["tasks"]
+                    )
+                )
+            ):
+                raise ValueError("无法核对成员权限，请联网后重试") from None
             if kind in (
                 "claim",
                 "accept",
@@ -998,6 +1101,18 @@ def dispatch(kind: str, fields: dict) -> dict:
             ):
                 raise ValueError("无法核对最新负责人，请联网后重试") from None
         head = ref(LOCAL)
+    if kind == "detail":
+        stale = fields.get("revision", head) != head
+        require(
+            not stale or fields.get("opening") is True, "本地看板已变化，请刷新后重试"
+        )
+        ctx, _ = task_context(head, fields["task"])
+        result = {k: ctx[k] for k in ("history", "comments", "batches", "workflow")}
+        # Opening a card can race the initial background pull. Serve matching
+        # metadata only on a stale open. Never refresh a draft's expected heads.
+        if stale:
+            result["board"] = snapshot(bool(fields.get("archives")), compact=True)
+        return result
     if "revision" in fields and kind not in (
         *discussion.WRITES,
         *bundles.REVISIONS,
@@ -1061,9 +1176,6 @@ def dispatch(kind: str, fields: dict) -> dict:
     if kind == "brief":
         ctx, _ = task_context(head, fields["task"])
         return dict(text=brief.prompt(ctx, fields.get("lang", LANG)))
-    if kind == "detail":
-        ctx, _ = task_context(head, fields["task"])
-        return {k: ctx[k] for k in ("history", "comments", "batches", "workflow")}
     if kind == "mail":
         return {
             "body": next(
@@ -1083,6 +1195,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            "assignment-mode",
             *bundles.DECISIONS,
             *bundles.REVISIONS,
             *delivery.WRITES,
@@ -1220,6 +1333,14 @@ def main() -> None:
     role.add_argument("project")
     role.add_argument("subject")
     role.add_argument("role", choices=library.ROLES)
+    role.add_argument("--name", dest="display_name", help="项目内显示名")
+    mode = commands.add_parser("assignment-mode")
+    mode.add_argument("project")
+    mode.add_argument("mode", choices=["open", "strict"])
+    people = commands.add_parser("members")
+    people.add_argument("project")
+    people.add_argument("--search", default="", help="按姓名或邮箱搜索")
+    people.add_argument("--cached", action="store_true")
     roles = commands.add_parser("roles")
     roles.add_argument("project")
     roles.add_argument("--email", help="查询指定邮箱的实际角色，默认查自己")
@@ -1420,15 +1541,16 @@ def main() -> None:
         "preview",
         "report",
         "roles",
+        "members",
     )
     if REPO and (
         (args.command in read_commands and not args.cached)
-        or args.command in library.KINDS
+        or args.command in ("mkdir", "upload")
     ):
         try:
             action("pull", {})
         except (ValueError, OSError, subprocess.TimeoutExpired):
-            if args.command in library.KINDS:
+            if args.command in ("mkdir", "upload"):
                 print(
                     languages.translate("远端拉取失败，按已缓存的角色检查权限。", LANG),
                     file=sys.stderr,
@@ -1511,11 +1633,16 @@ def main() -> None:
         with args.output.open("xb") as f:
             f.write(content)
         result = dict(path=str(args.output), size=len(content))
-    elif args.command in ("roles", "library"):
+    elif args.command in ("roles", "members", "library"):
         head = ref(LOCAL)
         view = overview(head, identity(), False)
         project = library.project_for(view, args.project)
-        if args.command == "roles":
+        if args.command == "members":
+            result = dict(
+                assignment_mode=project["assignment_mode"],
+                members=directory.members(view, project, args.search),
+            )
+        elif args.command == "roles":
             result = library.role_summary(
                 project, identity() if args.email is None else args.email
             )

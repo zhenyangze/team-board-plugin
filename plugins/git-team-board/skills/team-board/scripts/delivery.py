@@ -172,7 +172,9 @@ def arguments(commands) -> None:
             cmd.add_argument("event", choices=workflow.LABELS, help="进度操作")
             cmd.add_argument("--stage", help="指定项目的中间列")
         if name == "handoff":
-            cmd.add_argument("--to", dest="owner", required=True, help="接手人邮箱")
+            cmd.add_argument(
+                "--to", dest="owner", required=True, help="接手人邮箱或唯一姓名"
+            )
         cmd.add_argument(
             "--summary",
             "--note",
@@ -340,7 +342,9 @@ def context(view: dict, tid: str, detail: dict) -> dict:
             (entry["id"] for entry in reversed(history) if entry.get("delivery")), ""
         ),
         workflow=workflow.suggest(project["stages"]),
-        project={k: project[k] for k in ("id", "name", "stages", "role")},
+        project={
+            k: project[k] for k in ("id", "name", "stages", "role", "assignment_mode")
+        },
         description=history[0]["note"],
         related=related,
         resources=resources,

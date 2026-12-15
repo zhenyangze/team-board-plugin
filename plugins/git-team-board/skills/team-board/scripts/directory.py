@@ -1,0 +1,80 @@
+"""Repository profiles are suggestions. Only the project creator controls membership."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+import library
+import settings
+
+
+def display_name(name: str) -> str:
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[^<>\x00-\x1f]{1,80}", name.strip()
+    ):
+        raise ValueError("请检查姓名")
+    return name.strip()
+
+
+def apply(projects, records):
+    people = {}
+    index = {p["id"]: p for p in projects}
+    for e in sorted(records, key=lambda r: (r["seq"], r["id"])):
+        if e["kind"] == "profile":
+            people[e["by"]] = display_name(e["author"])
+        elif e["kind"] == "assignment-mode":
+            p = index.get(e["project"])
+            if p and e["by"] == p["creator"] and e["mode"] in ("strict", "open"):
+                p["assignment_mode"] = e["mode"]
+    return people
+
+
+def eligible(p, email):
+    return library.effective_role(p, email) != "viewer" and (
+        p["assignment_mode"] == "open" or email == p["creator"] or email in p["members"]
+    )
+
+
+def members(view, p, search=""):
+    profiles = view["directory"]
+    known = {p["creator"], *p["members"], *profiles}
+    known.update(
+        c["owner"] for c in view["tasks"] if c["project"] == p["id"] and c["owner"]
+    )
+    rows = []
+    query = normalize(search)
+    for email in sorted(known):
+        name = p["member_names"].get(email) or profiles.get(email, "")
+        if query and query not in normalize(name) and query not in email:
+            continue
+        rows.append(
+            dict(
+                email=email,
+                name=name,
+                role=library.effective_role(p, email),
+                listed=email == p["creator"] or email in p["members"],
+                assignable=eligible(p, email),
+            )
+        )
+    return rows
+
+
+def normalize(text):
+    return unicodedata.normalize("NFKC", text.strip()).casefold()
+
+
+def resolve(view, p, value):
+    """Only exact names can identify an assignee. Never choose the first search hit."""
+    if not value.strip():
+        return ""
+    if "@" in value:
+        return settings.address(value)
+    matches = [
+        r["email"] for r in members(view, p) if normalize(r["name"]) == normalize(value)
+    ]
+    if len(matches) > 1:
+        raise ValueError("姓名重复，请使用完整邮箱" + " · " + ", ".join(matches[:8]))
+    if not matches:
+        raise ValueError("未找到该姓名，请从成员列表选择或填写完整邮箱")
+    return matches[0]

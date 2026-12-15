@@ -72,6 +72,19 @@ def check(tmp):
         "--email",
         "lin@example.org",
     )
+    # First-time configuration publishes a profile. Neither manual nor
+    # background plugin updates may move the board branch after that.
+    refs = command("git", "--git-dir", tmp / "board.git", "for-each-ref")
+    assert "refs/heads/codex/team-board" in refs
+    assert "directory/people/" in command(
+        "git",
+        "--git-dir",
+        tmp / "board.git",
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "codex/team-board",
+    )
     settings = (profile / "settings.json").read_bytes()
     assert not cli("update", "--status")["enabled"]
     for path in [package / "plugin.json", package / ".codex-plugin/plugin.json"]:
@@ -129,7 +142,7 @@ def check(tmp):
         codex / "plugins/cache/kapok-team/git-team-board/99.1.0/proof.txt"
     ).read_text() == "same-version change"
     assert (profile / "settings.json").read_bytes() == settings
-    assert command("git", "--git-dir", tmp / "board.git", "for-each-ref") == ""
+    assert command("git", "--git-dir", tmp / "board.git", "for-each-ref") == refs
     print(
         "Browser update, Codex installation, background refresh and board isolation passed."
     )
