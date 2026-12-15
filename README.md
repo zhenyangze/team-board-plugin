@@ -24,7 +24,7 @@ sh install.sh --auto-update
 
 1. Open **Repository settings**. Enter your team's board repository URL, the board branch (default `codex/team-board`), your name, and your notification email. Each teammate uses their own identity. The plugin keeps its own Git cache, so you can run it from any directory.
 2. Open a project or create one. Enter stages separated by commas. New tasks start in the first column. The final column counts toward completion.
-3. Create a task with a title and acceptance criteria. Enter an assignee's email or leave it empty for someone to claim.
+3. Create a task with a title and acceptance criteria. Find an assignee by name or email, or leave the task unassigned.
 4. Open the card to read the description, check the current attachment version and see the latest handoff. Use **Add handoff** to share progress, files or next steps.
 5. In a new Codex session, select **Git Team Board** and try “Show my tasks and unread messages. Which handoffs need my attention?”
 
@@ -174,7 +174,7 @@ The primary action changes with your role, assignment and stage. You can claim u
 
 Click the assignee, due date or priority to edit just that field. Use **More → Edit details** for dependencies, parent tasks and linked resources. The same menu lets you add subtasks and archive work. Automatic field summaries go to the activity log and leave the latest handoff visible.
 
-When assigning work, choose a suggested member or enter an email. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
+When assigning work, search by name or email, check the address, then click a result or use the arrow keys and Enter. Confirm an unknown address with **Use this new email**. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
 
 Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
 
@@ -220,7 +220,7 @@ team-board progress TID review --summary "Search fix ready" --verification "Regr
 
 Ask Codex to **“Complete board task TID, summarize the changes and checks, and attach the final report and screenshots I created for this task.”** The board skill reads the task first and assembles a handoff from the work it can verify. Give it the artifact paths or identify the outputs to share. The plugin has no background access to unrelated sessions. Closing a chat or finishing a local command does not publish files.
 
-Select **Add handoff** and write a summary. Attach files or a folder. Expand **Delivery details** for verification, decisions, outstanding issues, next steps and commit IDs. To reassign the task, expand **Transfer to a teammate**, enter the email address and choose **Save handoff**.
+Select **Add handoff** and write a summary. Attach files or a folder. Expand **Delivery details** for verification, decisions, outstanding issues, next steps and commit IDs. To reassign the task, expand **Transfer to a teammate**, select the assignee and choose **Save handoff**.
 
 To change the stage at the same time, click the stage at the top of the task, choose a column and add notes or files before saving. The recipient can review **Handoffs** and preview or download files from **Linked resources**. If a version was approved, a new upload appears for review and the approved version stays in place.
 
@@ -323,6 +323,8 @@ Upgrade all clients to 1.5.0 or later to keep comments separate from handoffs. O
 
 ## Project roles
 
+Saving repository settings attempts to register your display name and email in Git and may create the configured board branch. Repository readers can see these details. Profiles are stored separately by email under `directory/people/`. Reconnecting keeps the first registered name. Existing installations register with the next successful board write. Registration grants no permissions.
+
 The email that creates a project becomes its owner. Project roles help prevent accidental changes. They apply within that project. Personal inboxes, direct messages, and the ability to create other projects are independent.
 
 <details>
@@ -340,6 +342,11 @@ The email that creates a project becomes its owner. Project roles help prevent a
 | `viewer` | Read tasks and reports, preview files, and download originals |
 
 ```sh
+team-board members PID --search Lin
+team-board role PID lin@example.org member --name Lin
+team-board assignment-mode PID strict
+team-board create PID "Check the sign-in page" --owner Lin
+team-board assignment-mode PID open
 team-board roles PID
 team-board roles PID --email lin@example.org
 team-board role PID '*' viewer
@@ -350,7 +357,13 @@ team-board role PID lin@example.org inherit
 
 `roles` shows the owner, default, overrides, and effective `role` for the requested email or your own. Only the project owner can use `role`. Quote `'*'` to prevent shell expansion. The default starts as `member` and can be changed to `viewer`. Use `inherit` to clear an individual override.
 
-The CLI tries to pull before role changes, folder creation, and uploads. Offline it warns and uses cached permissions. The plugin relies on self-configured email addresses. Older clients, offline clients, and direct Git writes can bypass these checks. Use repository permissions and separate repositories for confidential projects.
+**Normal mode** is the default. Choose from team profiles, project members and existing assignees. Viewers cannot receive new assignments. The CLI treats an explicit email address as confirmation. If unlisted members default to viewer, a new address needs a project role first.
+
+**Strict mode** is enabled by the owner under **Access → Assignment mode**. Only the owner and explicitly listed admins and members can receive or claim tasks. Existing assignments stay unchanged. Use **Add to project** to list a teammate, or set a role and an optional project display name for an email address.
+
+Use a full email or a unique exact name with `create --owner`, `change --owner` or `handoff --to`. Project display names take precedence. Search accepts partial names, but assigning by an ambiguous name requires an email.
+
+Assignments, transfers, role changes and policy updates require an online check. Folder creation and uploads can use cached permissions offline. The plugin relies on self-configured email addresses. Older clients, offline clients, and direct Git writes can bypass these checks. Use repository permissions and separate repositories for confidential projects.
 
 ## Project library
 
@@ -455,6 +468,7 @@ python3 -B -m unittest discover -s tests -v
 python3 -B tests/scale_smoke.py
 python3 -B tests/ui_smoke.py
 python3 -B tests/task_detail_smoke.py
+python3 -B tests/directory_smoke.py
 python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py

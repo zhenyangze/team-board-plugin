@@ -2,6 +2,13 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.17.0 — 2026-12-15
+
+- Register each teammate's name and email in Git on connection. Search by name or email when assigning work, and confirm unfamiliar addresses in the browser.
+- Let project owners restrict new assignments and claims to listed members with write access. Preserve existing assignments and keep the default open for existing projects.
+- Add CLI member search, exact name resolution and project display names. Reject ambiguous matches and check current permissions before assigning.
+- Open tasks consistently when a member joins during the initial sync.
+
 ## 1.16.1 — 2026-12-15
 
 - Keep the close button in the upper-right corner of the task dialog across both panes, with a larger touch target on phones. Closing still checks for unsaved drafts.
