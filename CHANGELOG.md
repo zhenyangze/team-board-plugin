@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.18.0 — 2026-12-15
+
+- Mark only the unread messages in the loaded, filtered list. Keep the remaining messages unread, including when the first page contains a mix of read and unread messages.
+- Page inbox and archived tasks in batches of 30. Search every result, reuse unchanged Git subtrees, compress large browser responses and update message receipts without refreshing the whole board.
+- Keep personal navigation within reach, search and pin projects, and use a collapsible project picker on small screens. Preserve the reading position when loading more and load each My Tasks column independently.
+
 ## 1.17.0 — 2026-12-15
 
 - Register each teammate's name and email in Git on connection. Search by name or email when assigning work, and confirm unfamiliar addresses in the browser.

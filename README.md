@@ -241,6 +241,10 @@ team-board context TID --with-files --output ./delivery-copy
 
 ## Inbox and archives
 
+With more than six projects, type a project name in the sidebar and press Enter to open the first match. Star projects to pin them on this device for the current connection. The five most recently opened projects in this session follow the pinned ones. On narrow screens, expand **Team projects** to switch projects.
+
+Inbox and archive lists load 30 entries at a time. Search includes entries beyond the loaded page. Each column of My Tasks loads independently.
+
 Search **Inbox** by project, sender, title, task ID, or summary. **Mark visible as read** affects only the loaded, filtered messages. The CLI can mark up to 10,000 unarchived messages for a project in one call. Standalone messages have no project. Read receipts and personal archive choices sync through Git.
 
 <details>
