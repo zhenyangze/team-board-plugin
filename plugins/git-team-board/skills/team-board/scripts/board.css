@@ -1404,3 +1404,156 @@ dialog button.copyContext {
   max-width: 1000px;
   margin: 0 auto;
 }
+
+/* The project list owns its scrollbar. Short lists never size the document. */
+main {
+  overflow-anchor: none;
+  min-width: 0;
+}
+.cardTitle .prio {
+  flex: none;
+  white-space: nowrap;
+}
+.cardTitle h3 {
+  min-width: 0;
+}
+.projectRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.projectRow [data-op="view"] {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+  gap: 7px;
+  padding: 9px 6px;
+  margin: 1px 0;
+}
+.projectRow .pin {
+  color: var(--muted);
+  padding: 3px;
+  font-size: 17px;
+}
+.projectRow .pin[aria-pressed="true"] {
+  color: var(--green);
+}
+#projectQuery {
+  width: 100%;
+  margin-bottom: 6px;
+  flex: none;
+}
+#projectList {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#projectPicker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#toggleProjects {
+  display: none;
+}
+@media (min-width: 841px) {
+  body > aside,
+  body:has(.projectBoard) > aside {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    gap: 16px;
+    padding: 18px 12px;
+    overflow-y: auto;
+    align-self: start;
+  }
+  #nav {
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+    flex: 1;
+  }
+  #nav > button,
+  #nav > .between {
+    flex: none;
+  }
+  #nav > .between {
+    margin-top: 12px;
+  }
+  #nav #projectPicker {
+    flex: 1;
+    min-height: 64px;
+  }
+  #nav #projectList {
+    flex: 1;
+  }
+  #account {
+    flex: none;
+  }
+  #page:not(.projectBoard) > :is(.tools, .focusFilters) {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 9px 0;
+    background: var(--tools-bg, #fcfcfa);
+    border-bottom: 1px solid var(--edge);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tools-bg: #121916;
+  }
+}
+@media (max-width: 840px) {
+  #nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    overflow: visible;
+  }
+  #nav > button {
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    padding: 5px 0;
+    gap: 2px;
+    width: 100%;
+    font-size: 12px;
+  }
+  #nav > button span {
+    max-width: 100%;
+    flex: none;
+  }
+  #nav > button svg {
+    display: none;
+  }
+  #nav > .between,
+  #projectPicker {
+    grid-column: 1/-1;
+  }
+  #nav > .between > span {
+    display: none;
+  }
+  #toggleProjects {
+    display: block;
+    font-size: 14px;
+    padding: 5px 8px;
+    flex: 1;
+  }
+  #projectPicker:not(.expanded, .single) {
+    display: none;
+  }
+  #nav:has(.single) #toggleProjects {
+    display: none;
+  }
+  #nav:has(.single) > .between > span {
+    display: block;
+  }
+  #projectList {
+    max-height: 36dvh;
+  }
+  .projectRow .pin {
+    padding: 5px 10px;
+  }
+}

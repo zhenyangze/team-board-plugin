@@ -1,4 +1,10 @@
 {
+  "搜索项目": "Search projects",
+  "置顶项目": "Pin project",
+  "取消置顶": "Unpin project",
+  "没有匹配的项目": "No matching projects",
+  "加载中…": "Loading…",
+  "无效的分页位置": "Invalid page offset",
   "搜索姓名或邮箱，留空可认领": "Search by name or email, or leave unassigned",
   "按姓名或邮箱搜索": "Search by name or email",
   "可选负责人": "Eligible assignees",

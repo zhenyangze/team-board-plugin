@@ -19,7 +19,7 @@ const reasons = {
 function projectFilter(id, selected) {
   return `<select id="${id}" aria-label="${t("按项目筛选")}">${opt("", t("全部项目"), selected) + data.projects.map((p) => opt(p.id, p.name, selected)).join("")}</select>`;
 }
-function focusView() {
+function focusView(append = false) {
   const projects = new Map(data.projects.map((p) => [p.id, p]));
   const tasks = new Map(data.tasks.map((e) => [e.id, e]));
   const list = data.tasks.filter(
@@ -38,7 +38,7 @@ function focusView() {
       focusFilter === key ? "chosen" : "plain",
     );
   const entries = visible
-    .slice(0, limit)
+    .slice(append ? limit - 30 : 0, limit)
     .map((e) => {
       const p = projects.get(e.project);
       const h = e.handoff;
@@ -72,6 +72,11 @@ function focusView() {
       );
     })
     .join("");
+  if (append) {
+    $(".focusList").insertAdjacentHTML("beforeend", entries);
+    if (visible.length <= limit) $("#page [data-op=more]").remove();
+    return;
+  }
   $("#page").innerHTML =
     `<div class="between"><h1>${t("工作台")}</h1>${projectFilter("focusProject", focusProject)}</div>
     <p class="summary">${esc(data.today)} · ${t("仅显示需要你跟进的事项，含你转出的待确认任务。")}</p>
@@ -126,27 +131,82 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 
-function filteredMail() {
-  const q = mailQuery.trim().toLowerCase();
-  return data.inbox.filter(
-    (e) =>
-      e.archived === archivedMail &&
-      (!unreadOnly || !e.read) &&
-      (!mailProject || e.project === mailProject) &&
-      (!q ||
-        [e.author, e.by, e.task_title, e.note, e.task || e.id]
-          .join(" ")
-          .toLowerCase()
-          .includes(q)),
+// Keep the published rows tied to their query and revision. A page may
+// finish after a faster search, a Git refresh, or a switch to another view.
+let pendingList,
+  archivedRows = [];
+function cancelList() {
+  pendingList?.abort();
+  pendingList = null;
+  if (!busy) document.body.removeAttribute("aria-busy");
+}
+async function fetchList(kind, filters, offset, publish) {
+  cancelList();
+  const controller = (pendingList = new AbortController());
+  document.body.setAttribute("aria-busy", "true");
+  const target = $(kind === "archive-page" ? "#cards" : "#letters");
+  if (!offset)
+    target.innerHTML = `<p class="empty" role="status">${t("加载中…")}</p>`;
+  try {
+    const response = await fetch("/api", {
+      method: "POST",
+      headers: { "X-Board": token, "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        kind,
+        connection: data.connection,
+        revision: data.revision,
+        offset,
+        ...filters,
+      }),
+    });
+    const result = await response.json();
+    if (controller !== pendingList) return;
+    if (result.error || !response.ok)
+      throw Error(result.error || t("同步失败"));
+    publish(result);
+    return true;
+  } catch (err) {
+    if (controller !== pendingList) return;
+    if (!offset)
+      target.innerHTML = `<p class="empty">${esc(serverMessage(err.message))}</p>`;
+    toast(serverMessage(err.message));
+  } finally {
+    if (controller === pendingList) cancelList();
+  }
+}
+function archivePage(append = false) {
+  if (!append) archivedRows = [];
+  return fetchList(
+    "archive-page",
+    { query, facet },
+    archivedRows.length,
+    (result) => {
+      const pct = result.total
+        ? Math.round((result.completed * 100) / result.total)
+        : 0;
+      $("#page .summary").innerHTML =
+        `<progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${t("已完成")} ${result.completed} / ${result.total}`;
+      archivedRows.push(...result.items);
+      if (append) {
+        const more = $("#cards [data-op=more]");
+        more.insertAdjacentHTML(
+          "beforebegin",
+          result.items.map(lanesState.card).join(""),
+        );
+        if (!result.more) more.remove();
+      } else drawCards(result);
+    },
   );
 }
 async function openArchivedTask(id) {
   view = "archive";
-  filter = facet = query = "";
+  filter = facet = "";
+  query = "#" + id;
   panel = "board";
-  limit = 30;
-  await api("show");
-  if (task(id)) await api("detail", { task: id });
+  await render();
+  window.scrollTo(0, 0);
+  if (view === "archive" && task(id)) await api("detail", { task: id });
 }
 function inbox() {
   $("#page").innerHTML =
@@ -158,24 +218,62 @@ function inbox() {
     <span id="readPage"></span></div><div id="letters"></div>`;
   $("#mailProject").onchange = (e) => {
     mailProject = e.target.value;
-    limit = 30;
     letters();
   };
   $("#mailSearch").oninput = (e) => {
     mailQuery = e.target.value;
-    limit = 30;
     letters();
   };
   letters();
 }
-function letters() {
-  const items = filteredMail();
-  const page = items.slice(0, limit);
-  const count = page.filter((e) => !e.read).length;
+function visibleUnread() {
+  return data.inbox
+    .filter((e) => !e.read)
+    .slice(0, 10000)
+    .map((e) => e.id);
+}
+let moreLetters = false;
+function applyReceipt(kind, ids) {
+  if (pendingList) return letters();
+  const changed = new Set(ids);
+  if (kind === "read" && !unreadOnly) {
+    for (const row of data.inbox) if (changed.has(row.id)) row.read = true;
+  } else {
+    data.inbox = data.inbox.filter((row) => !changed.has(row.id));
+    if (!data.inbox.length && moreLetters) return letters();
+  }
+  drawLetters(moreLetters);
+}
+function letters(append = false) {
+  if (!append) {
+    data.inbox = [];
+    $("#readPage").replaceChildren();
+    $("#letters").replaceChildren();
+  }
+  return fetchList(
+    "mail-page",
+    {
+      query: mailQuery,
+      project: mailProject,
+      filed: archivedMail,
+      unread: unreadOnly,
+    },
+    append ? data.inbox.length : 0,
+    (result) => {
+      if (!append) data.inbox = [];
+      data.inbox.push(...result.items);
+      drawLetters(result.more, append ? result.items : null);
+    },
+  );
+}
+function drawLetters(more, extra = null) {
+  moreLetters = more;
+  const page = extra || data.inbox;
+  const count = visibleUnread().length;
   $("#readPage").innerHTML = count
     ? btn("read", t("本页标为已读") + " (" + count + ")", "all", "plain")
     : "";
-  $("#letters").innerHTML =
+  const html =
     (page
       .map((e) => {
         const tid = e.task || e.id;
@@ -206,5 +304,7 @@ function letters() {
       ${e.read ? t("已读") : btn("read", t("标为已读"), e.id)}</div></article>`;
       })
       .join("") || '<div class="empty">' + t("没有消息") + "</div>") +
-    (items.length > limit ? btn("more", t("加载更多")) : "");
+    (more ? btn("more", t("加载更多")) : "");
+  if (extra) $("#letters [data-op=more]").outerHTML = html;
+  else $("#letters").innerHTML = html;
 }

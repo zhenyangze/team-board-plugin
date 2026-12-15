@@ -53,8 +53,16 @@ let data,
   unreadOnly = false,
   timer,
   busy = false;
-const project = (id) => data.projects.find((p) => p.id === id);
-const task = (id) => data.tasks.find((t) => t.id === id);
+let projectsById, indexedProjects;
+function project(id) {
+  if (indexedProjects !== data.projects) {
+    indexedProjects = data.projects;
+    projectsById = new Map(data.projects.map((p) => [p.id, p]));
+  }
+  return projectsById.get(id);
+}
+const task = (id) =>
+  archivedRows.find((t) => t.id === id) || data.tasks.find((t) => t.id === id);
 const mine = (t) => t.heads.some((e) => e.owner === data.me);
 const done = (card) => card.completed;
 function toast(text) {
@@ -108,7 +116,7 @@ async function sync(manual) {
         connection: data.connection,
         revision: data.revision,
         pending: data.pending,
-        archives: archive,
+        paged: true,
       }),
     });
     const result = await response.json();
@@ -122,7 +130,13 @@ async function sync(manual) {
         result.board.revision !== data.revision ||
         result.board.today !== data.today ||
         result.board.density !== data.density;
-      if (changed && dialog.open && workspace && !workspace.reading) {
+      if (
+        changed &&
+        dialog.open &&
+        workspace &&
+        !workspace.reading &&
+        !workspace.card.archived
+      ) {
         await receiveUpdates(result.board, start);
         return;
       }
@@ -136,9 +150,13 @@ async function sync(manual) {
         $("#status").textContent = ui("收到更新 · 编辑结束后刷新");
         return;
       }
-      data = result.board;
-      if (!view) view = data.projects[0]?.id || "";
-      if (changed) render();
+      if (changed) {
+        data = result.board;
+        if (!view) view = data.projects[0]?.id || "";
+        render();
+      } else {
+        data.pending = result.board.pending;
+      }
     }
     showSync(result.synced, result.message);
     if (manual) toast(serverMessage(result.message));
@@ -176,6 +194,7 @@ async function api(kind, fields = {}) {
     "configure",
     "language",
     "density",
+    "pin",
   ].includes(kind);
   if (saving) {
     $("#status").textContent = ui("正在保存并同步…");
@@ -190,7 +209,8 @@ async function api(kind, fields = {}) {
       body: JSON.stringify({
         kind,
         opening: kind === "detail",
-        archives: view === "archive",
+        paged: true,
+        archives: kind === "detail" && view === "archive",
         revision: data?.revision,
         connection: data?.connection,
         ...fields,
@@ -201,6 +221,22 @@ async function api(kind, fields = {}) {
     if (response.status === 403) throw Error(ui("请从 Codex 重新打开看板"));
     const result = await response.json();
     if (result.error) throw Error(result.error);
+    if (kind === "pin") {
+      data.pins = result.pins;
+      drawProjects();
+      $("#projectList").scrollTop = 0;
+      return;
+    }
+    if (result.unread !== undefined) {
+      data.revision = result.revision;
+      data.pending = !result.synced;
+      data.unread = result.unread;
+      $('#nav [data-id="inbox"] b').textContent = data.unread || "";
+      showSync(result.synced, result.message);
+      applyReceipt(kind, result.affected);
+      schedule();
+      return;
+    }
     if (kind === "density") {
       data.density = result.density;
       render();
@@ -270,49 +306,94 @@ async function api(kind, fields = {}) {
     else toast(serverMessage(e.message));
   } finally {
     busy = false;
-    document.body.removeAttribute("aria-busy");
+    if (!pendingList) document.body.removeAttribute("aria-busy");
   }
 }
+let projectQuery = "",
+  recent = [],
+  countsByProject = new Map(),
+  navConnection;
+const navButton = (id, k, label, n) =>
+  btn(
+    "view",
+    icon(k) +
+      `<span title="${esc(label)}">${esc(label)}</span><b>${n || ""}</b>`,
+    id,
+    view === id ? "active" : "",
+  );
+
+function drawProjects() {
+  const list = $("#projectList");
+  if (!list) return;
+  const q = projectQuery.trim().toLowerCase();
+  const order = new Set([...data.pins, ...recent]);
+  const rows = [...order]
+    .map(project)
+    .filter(Boolean)
+    .concat(data.projects.filter((p) => !order.has(p.id)));
+  list.innerHTML =
+    rows
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .map((p) => {
+        const pinned = data.pins.includes(p.id);
+        const label = ui(pinned ? "取消置顶" : "置顶项目");
+        return `<div class="projectRow">${navButton(p.id, "project", p.name, countsByProject.get(p.id))}
+      <button type="button" class="pin" data-op="pin" data-id="${esc(p.id)}" title="${label}" aria-label="${label} · ${esc(p.name)}" aria-pressed="${pinned}">${pinned ? "★" : "☆"}</button></div>`;
+      })
+      .join("") || `<small>${ui("没有匹配的项目")}</small>`;
+}
 function render(added) {
+  cancelList();
+  archivedRows = [];
   const c = data.config;
-  const nav = (id, k, text, n) =>
-    btn(
-      "view",
-      icon(k) + `<span>${esc(text)}</span><b>${n || ""}</b>`,
-      id,
-      view === id ? "active" : "",
+  if (navConnection !== data.connection) {
+    projectQuery = "";
+    recent = [];
+    navConnection = data.connection;
+  }
+  countsByProject = new Map();
+  let focusCount = 0,
+    mineCount = 0;
+  for (const item of data.tasks) {
+    if (item.archived) continue;
+    countsByProject.set(
+      item.project,
+      (countsByProject.get(item.project) || 0) + 1,
     );
+    if (item.focus.length) focusCount++;
+    if (!done(item) && mine(item)) mineCount++;
+  }
+  const previousTop = $("#projectList")?.scrollTop || 0;
   $("#nav").innerHTML =
-    nav(
-      "focus",
-      "focus",
-      ui("工作台"),
-      data.tasks.filter((t) => t.focus.length).length,
-    ) +
-    nav(
-      "mine",
-      "mine",
-      ui("我的任务"),
-      data.tasks.filter((t) => !t.archived && mine(t) && !done(t)).length,
-    ) +
-    nav(
-      "inbox",
-      "box",
-      ui("收件箱"),
-      data.inbox.filter((e) => !e.read && !e.archived).length,
-    ) +
-    nav("archive", "project", ui("归档任务"), 0) +
-    `<div class="between">${ui("团队项目")} ${btn("project", "＋", "", "plain")}</div>` +
-    data.projects
-      .map((p) =>
-        nav(
-          p.id,
-          "project",
-          p.name,
-          data.tasks.filter((t) => !t.archived && t.project === p.id).length,
-        ),
-      )
-      .join("");
+    navButton("focus", "focus", ui("工作台"), focusCount) +
+    navButton("mine", "mine", ui("我的任务"), mineCount) +
+    navButton("inbox", "box", ui("收件箱"), data.unread) +
+    navButton("archive", "project", ui("归档任务"), 0) +
+    `<div class="between"><span>${ui("团队项目")}</span>
+    <button type="button" id="toggleProjects" aria-expanded="false" aria-controls="projectPicker">${ui("团队项目")} · ${data.projects.length} ▾</button>
+    ${btn("project", "＋", "", "plain")}</div>
+    <div id="projectPicker" class="${data.projects.length === 1 ? "single" : ""}">${data.projects.length > 6 ? `<input id="projectQuery" type="search" aria-label="${ui("搜索项目")}" placeholder="${ui("搜索项目")}" value="${esc(projectQuery)}">` : ""}
+    <div id="projectList"></div></div>`;
+  drawProjects();
+  const picker = $("#projectPicker"),
+    search = $("#projectQuery");
+  $("#toggleProjects").onclick = (e) => {
+    const open = picker.classList.toggle("expanded");
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+    if (open) search?.focus();
+  };
+  if (search) {
+    search.oninput = () => {
+      projectQuery = search.value;
+      drawProjects();
+      $("#projectList").scrollTop = 0;
+    };
+    search.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing)
+        $("#projectList [data-op=view]")?.click();
+    };
+  }
+  $("#projectList").scrollTop = previousTop;
   $("#account").innerHTML =
     btn("configure", icon("settings") + ui("仓库设置")) +
     `<div class="person">${avatar(c.name)}<div>${esc(c.name)}<br><small>${esc(c.email)}</small></div></div>`;
@@ -346,7 +427,7 @@ function render(added) {
     ${btn("project", ui("新建项目"), "", "primary")}</div>`;
     return;
   }
-  const list = data.tasks.filter(visible);
+  const list = view === "archive" ? [] : data.tasks.filter(visible);
   const completed = list.filter(done).length,
     pct = list.length ? Math.round((100 * completed) / list.length) : 0;
   const owners = [
@@ -407,7 +488,7 @@ function render(added) {
       filter = e.target.value;
       render();
     };
-  cards();
+  return cards();
 }
 function visible(t) {
   if (view === "archive") return Boolean(t.archived);
@@ -583,36 +664,42 @@ function restoreLanes() {
   });
 }
 function cards() {
+  if (view === "archive") return archivePage();
+  drawCards();
+}
+function drawCards(archiveResult) {
   const p = project(view);
   const needle = query.trim().toLowerCase();
   const scope = JSON.stringify([data.connection, view, needle, filter, facet]);
   if (scope !== lanesState.scope) lanesState = { scope, limits: [] };
-  const list = data.tasks.filter(
-    (t) =>
-      visible(t) &&
-      (!facet ||
-        facet === t.priority ||
-        (facet === "child" ? t.parent : t[facet])) &&
-      (!filter ||
-        (filter === "mine"
-          ? mine(t)
-          : t.heads.some(
-              (h) => h.owner === (filter === "none" ? "" : filter),
-            ))) &&
-      (!needle ||
-        [
-          "#" + t.id,
-          t.title,
-          t.latest.note,
-          p?.name ?? project(t.project).name,
-          t.archived,
-          t.owner,
-          memberName(p || project(t.project), t.owner),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle)),
-  );
+  const list = archiveResult
+    ? archivedRows
+    : data.tasks.filter(
+        (t) =>
+          visible(t) &&
+          (!facet ||
+            facet === t.priority ||
+            (facet === "child" ? t.parent : t[facet])) &&
+          (!filter ||
+            (filter === "mine"
+              ? mine(t)
+              : t.heads.some(
+                  (h) => h.owner === (filter === "none" ? "" : filter),
+                ))) &&
+          (!needle ||
+            [
+              "#" + t.id,
+              t.title,
+              t.latest.note,
+              p?.name ?? project(t.project).name,
+              t.archived,
+              t.owner,
+              memberName(p || project(t.project), t.owner),
+            ]
+              .join(" ")
+              .toLowerCase()
+              .includes(needle)),
+      );
   const cardContent =
     p && data.density !== "standard"
       ? compactCard
@@ -646,9 +733,9 @@ function cards() {
       : Number(view !== "archive" && done(item));
     groups[i]?.push(item);
   }
+  lanesState.groups = groups;
+  lanesState.card = card;
   if (p) {
-    lanesState.groups = groups;
-    lanesState.card = card;
     $("#matches").textContent =
       needle || filter || facet ? ui("匹配") + " " + list.length : "";
   }
@@ -657,17 +744,18 @@ function cards() {
     columns
       .map((name, i) => {
         const items = groups[i];
-        const count = p ? (lanesState.limits[i] ?? laneBatch) : limit;
-        const more =
-          items.length > count
-            ? p
-              ? btn("moreLane", moreLabel(items.length - count), String(i))
-              : btn("more", ui("加载更多"))
+        const count = archiveResult
+          ? items.length
+          : (lanesState.limits[i] ?? laneBatch);
+        const more = archiveResult?.more
+          ? btn("more", ui("加载更多"))
+          : items.length > count
+            ? btn("moreLane", moreLabel(items.length - count), String(i))
             : "";
         const body =
           items.slice(0, count).map(card).join("") + more ||
           '<div class="empty">' + ui("暂无任务") + "</div>";
-        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${items.length}</span></div>
+        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${archiveResult?.matched ?? items.length}</span></div>
       ${p ? `<div class="laneBody">${body}</div>` : body}</section>`;
       })
       .join("") +
@@ -817,7 +905,7 @@ $("form").onsubmit = (e) => {
     };
     reader.onerror = () => {
       busy = false;
-      document.body.removeAttribute("aria-busy");
+      if (!pendingList) document.body.removeAttribute("aria-busy");
       $("#error").textContent = ui("文件读取失败");
     };
     reader.readAsDataURL(file);
@@ -948,14 +1036,23 @@ document.addEventListener("click", (e) => {
     case "configure":
       configure();
       break;
+    case "pin":
+      api("pin", { project: id, pinned: !data.pins.includes(id) });
+      break;
     case "view":
+      if (project(id)) {
+        recent = [id, ...recent.filter((k) => k !== id)].slice(0, 5);
+        projectQuery = "";
+      }
       view = id;
       panel = "board";
       resetLibrary();
       filter = query = facet = "";
       limit = 30;
-      if (id === "archive") api("show");
-      else render();
+      render();
+      window.scrollTo(0, 0);
+      $("main").scrollTop = 0;
+      if (project(id)) $("#projectList").scrollTop = 0;
       break;
     case "copyContext":
       copyContext(id, b);
@@ -967,10 +1064,12 @@ document.addEventListener("click", (e) => {
       appendLane(b, Number(id));
       break;
     case "more":
-      limit += 30;
-      if (view === "focus") focusView();
-      else if (view === "inbox") inbox();
-      else cards();
+      if (pendingList) break;
+      if (view === "focus") {
+        limit += 30;
+        focusView(true);
+      } else if (view === "inbox") letters(true);
+      else if (view === "archive") archivePage(true);
       break;
     case "archivedMail":
       archivedMail = !archivedMail;
@@ -1066,11 +1165,9 @@ document.addEventListener("click", (e) => {
       );
       break;
     case "read":
+      if (pendingList) break;
       if (id === "all") {
-        const selected = filteredMail()
-          .filter((e) => !e.read)
-          .slice(0, limit)
-          .map((e) => e.id);
+        const selected = visibleUnread();
         if (selected.length) api("read", { message: id, selected });
       } else api("read", { message: id });
       break;
