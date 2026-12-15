@@ -113,6 +113,12 @@ Check `synced` and compare `attachments` and `files` in the result with the task
 
 Upload to the same task as usual. Each upload makes one batch with only those files. For HTML with relative assets, use **Add folder** to submit a complete, reviewed set. Exclude private content first.
 
+**To replace one file**, open **Linked resources**, expand the latest batch and choose **··· → Upload new version** beside the file. Pick a file with the same extension and select **Save new version**. The new snapshot preserves the original relative path and reuses every other file. **Version history** previews and downloads each revision of the path. **Unlink** excludes the file from a new snapshot while preserving older versions and library originals. Removing the last file records an empty version.
+
+The creator, assignee or project administrator can revise files on an open task. The board checks the current revision and permissions online before saving. Unchanged content and stale edits are rejected. Approval and adoption remain pinned.
+
+For the CLI, run `team-board context TID` and find the batch ID and the file's resource ID under `batches[-1].files`. Use `team-board update-file TID RID --batch BATCH_ID --file ./edited.css` or `team-board unlink-file TID RID --batch BATCH_ID`. Both accept `--expected HEAD_ID` and `--note`. Refresh context before each write.
+
 The task creator or an administrator can select **Approve**. The assignee can then select **Adopt**. Both actions are optional. A new upload leaves both choices in place. **Download ZIP** saves the displayed version, preferring the approved batch. **Versions** compares files with the previous upload. **Linked resources → Download all as ZIP** separates batches into V1, V2 and so on. Other linked files and visible comment attachments go under `linked/`. Linked library folders are not expanded. Legacy uploads retain only paths originally recorded.
 
 ```sh
@@ -446,12 +452,13 @@ python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py
 python3 -B tests/office_smoke.py
+python3 -B tests/revision_smoke.py
 python3 -B tests/collaboration_smoke.py
 python3 -B tests/prototype_smoke.py
 python3 -B tests/discussion_smoke.py
 python3 -B tests/update_smoke.py
 ```
 
-The update smoke test uses Codex CLI with a disposable home and a local Git remote. Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The Office test uses openpyxl, python-docx, python-pptx and PyMuPDF to create fixtures. Use Chrome or Chromium with Poppler for PDF testing. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
+The update smoke test uses Codex CLI with a disposable home and a local Git remote. Browser tests require Playwright and Chromium. Set `BROWSER_BIN` to select a browser executable. The Office and attachment revision tests use openpyxl, python-docx, python-pptx and PyMuPDF to create fixtures. Use Chrome or Chromium with Poppler for PDF testing. The preview test also needs FFmpeg to generate media samples. The collaboration and discussion tests cover handoffs, inbox navigation, drafts, concurrent updates, permissions, and narrow layouts.
 
 To refresh the screenshots with fictional projects in temporary repositories, run `python3 -B scripts/generate-screenshots.py`. Add `--lang en` or `--lang zh-CN` for one language. The script uses the same Playwright and Chromium setup as the browser tests.

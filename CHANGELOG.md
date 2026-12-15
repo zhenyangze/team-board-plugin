@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.15.0 — 2026-12-15
+
+- Update or unlink a single task attachment in the browser or CLI. Reuse unchanged Git files, retain relative paths and preserve approval and adoption.
+- Preview and download historical versions from the file menu. Resolve shared HTML files against the selected revision and include unchanged assets in every version of the ZIP.
+- Check current roles and task heads before changing files. Reject stale edits, extension changes and identical replacements.
+
 ## 1.14.0 — 2026-12-15
 
 - Open an HTML task attachment with its own version of styles, scripts, images and linked pages. Switch between phone, desktop and sidebar sizes. Standalone library HTML remains static.
