@@ -131,7 +131,7 @@ function addItem(op) {
     t("保存"),
   );
 }
-async function fileRequest(id, kind, signal) {
+async function fileRequest(id, kind, signal, page) {
   const response = await fetch("/api", {
     method: "POST",
     signal,
@@ -140,6 +140,11 @@ async function fileRequest(id, kind, signal) {
       kind,
       connection: data.connection,
       resource: id,
+      page,
+      ...(kind === "preview" && {
+        interactive: true,
+        task: workspace?.card.id,
+      }),
     }),
   });
   if (!response.ok) throw Error((await response.json()).error);

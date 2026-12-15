@@ -6,6 +6,7 @@ import json
 import shutil
 from datetime import date
 import secrets
+import prototypes
 import languages
 import library
 import threading
@@ -18,6 +19,7 @@ from subprocess import TimeoutExpired
 def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
     token = token or secrets.token_urlsafe(32)
     lock = threading.Lock()
+    sessions = prototypes.Sessions()
     root = Path(__file__).parent
     files = {
         "/": ("index.html", "text/html"),
@@ -45,24 +47,46 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         def log_message(self, *args):
             pass
 
-        def send(self, content, mime="application/json", status=200):
+        def send(self, content, mime="application/json", status=200, *, prototype=None):
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; img-src 'self' blob: data:; media-src blob:; "
+                prototypes.policy(host, prototype)
+                if prototype
+                else "default-src 'self'; img-src 'self' blob: data:; media-src blob:; "
                 "style-src 'self' 'unsafe-inline'; "
-                "frame-src blob:; object-src 'none'; frame-ancestors 'none'; "
+                f"frame-src blob: http://{host}/prototype/; object-src 'none'; frame-ancestors 'none'; "
                 "base-uri 'none'; form-action 'none'",
             )
+            if prototype:
+                self.send_header("Access-Control-Allow-Origin", "null")
+                self.send_header("X-DNS-Prefetch-Control", "off")
+                self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.end_headers()
-            self.wfile.write(content)
+            # Switching to source or closing a preview cancels pending assets.
+            try:
+                self.end_headers()
+                self.wfile.write(content)
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
 
         def do_GET(self):
-            if self.path not in files or self.headers.get("Host") != host:
+            if self.headers.get("Host") != host:
+                return self.send_error(404)
+            if self.path.startswith("/prototype/"):
+                try:
+                    with lock:
+                        key, mime, fields = sessions.resolve(self.path)
+                        if self.headers.get("Sec-Fetch-Dest") == "document":
+                            return self.send_error(403)
+                        content = action("download", fields)
+                except (KeyError, ValueError, OSError, TimeoutExpired):
+                    return self.send_error(404)
+                return self.send(content, mime, prototype=key)
+            if self.path not in files:
                 return self.send_error(404)
             content, mime = assets[self.path]
             self.send(content, mime)
@@ -99,6 +123,15 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     return
                 if kind == "sync":
                     updater.schedule()
+                if kind == "pdf-page":
+                    import preview
+
+                    with lock:
+                        raw = action("download", payload)
+                    self.send(
+                        json.dumps(preview.pdf_page(raw, payload["page"])).encode()
+                    )
+                    return
                 if kind == "bundle":
                     with lock:
                         stream = action(kind, payload)
@@ -114,6 +147,12 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     return
                 with lock:
                     result = action(kind, payload) if kind != "show" else {}
+                    if kind == "preview" and (
+                        manifest := result.pop("_prototype", None)
+                    ):
+                        result["prototype"] = sessions.add(
+                            manifest, payload["connection"]
+                        )
                     if kind in ("report", "preview", "density", "brief"):
                         self.send(json.dumps(result).encode())
                         return

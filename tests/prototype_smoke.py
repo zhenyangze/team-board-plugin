@@ -42,8 +42,11 @@ button{{background:#177465;color:white;padding:12px 20px;border:0;border-radius:
 </style><main><small>原型 V{version}</small><h1>{title}</h1><p>{requirement}</p>
 <button>{"确认订单" if version >= 5 else "直接支付"}</button></main>
 <script src="flow.js"></script></html>"""
-    files["theme.css"] = f"/* V{version} */ main {{ border: 1px solid teal }}"
-    files["flow.js"] = f"document.title = '订单 V{version}'"
+    files["theme.css"] = f"/* V{version} */ main {{ border: {version}px solid teal }}"
+    files["flow.js"] = f"""
+document.title = '订单 V{version}';
+document.querySelector("button").onclick=()=>location.href="./result.html?from=confirm";
+"""
     return {name: text.encode() for name, text in files.items()}
 
 
@@ -123,13 +126,36 @@ def inspect_ui(page, tid, batches, mode):
                 continue
             page.locator(f'#activity .linkItem[data-id="{rid}"]').click()
             frame = page.frame_locator("#fileBody iframe")
+            page.locator("#fileBody iframe").wait_for(state="visible")
             assert frame.locator("small").inner_text() == f"原型 V{version}"
             assert frame.locator("p").inner_text() == NOTES[version - 1]
+            assert (
+                frame.locator("main").evaluate(
+                    "e => getComputedStyle(e).borderTopWidth"
+                )
+                == f"{version}px"
+            ), (
+                version,
+                frame.locator("main").evaluate("e=>getComputedStyle(e).borderTopWidth"),
+                page.locator("#fileModes").inner_text(),
+            )
+            assert (
+                frame.locator("body").evaluate("e => e.ownerDocument.title")
+                == f"订单 V{version}"
+            )
+            assert frame.locator("body").evaluate("() => self.origin === 'null'")
             if (
                 version == len(batches)
                 and "订单结算" in frame.locator("h1").inner_text()
             ):
                 snapshot("preview")
+                page.locator("#fileModes select").select_option("phone")
+                assert frame.locator("body").evaluate("() => innerWidth <= 390")
+                page.locator("#fileModes select").select_option("desktop")
+                assert frame.locator("body").evaluate("() => innerWidth > 900")
+                frame.locator("button").click()
+                frame.get_by_text("支付结果", exact=True).wait_for()
+                assert frame.locator("small").inner_text() == f"原型 V{version}"
             page.get_by_text("源码", exact=True).click()
             assert page.locator("#fileBody pre").text_content().encode() == data
             with page.expect_download() as download:
@@ -257,7 +283,7 @@ def check(tmp, browser, mode):
     assert local.title() == "订单 V6"
     assert (
         local.locator("main").evaluate("e => getComputedStyle(e).borderTopWidth")
-        == "1px"
+        == "6px"
     )
     local.close()
     print("V6 restored from ZIP with original filenames: CSS and JS loaded")
@@ -364,7 +390,15 @@ def check(tmp, browser, mode):
             (folder / "css").mkdir(parents=True)
             (folder / "css" / "theme.css").write_text("body {color: teal}")
             (folder / "index.html").write_text(
-                '<link rel="stylesheet" href="css/theme.css">'
+                '<link rel="stylesheet" href="css/theme.css?v=1"><p>Nested</p>'
+                '<img src="图标.svg"><script type="module" src="css/main.js"></script>'
+                '<img src="https://outside.invalid/blocked">'
+            )
+            (folder / "图标.svg").write_text(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15"></svg>'
+            )
+            (folder / "css" / "main.js").write_text(
+                'document.querySelector("p").textContent = "Ready";'
             )
             page.locator("[data-op=create]").click()
             page.locator("input[name=title]").fill("文件夹上传")
@@ -376,13 +410,53 @@ def check(tmp, browser, mode):
             with page.expect_download() as download:
                 page.locator(".versionPanel [data-op=bundle]").click()
             with zipfile.ZipFile(download.value.path()) as archive:
-                assert set(archive.namelist()) == {"css/theme.css", "index.html"}
+                assert set(archive.namelist()) == {
+                    "css/theme.css",
+                    "css/main.js",
+                    "图标.svg",
+                    "index.html",
+                }
                 assert (
                     archive.read("css/theme.css")
                     == (folder / "css/theme.css").read_bytes()
                 )
+            # Chromium reports a request event even when CSP blocks it before
+            # network dispatch. A route only fires if it reaches the network.
+            external = []
+            page.route(
+                "https://outside.invalid/**",
+                lambda route: external.append(route.request.url) or route.abort(),
+            )
+            violations = []
+            page.on(
+                "console",
+                lambda msg: (
+                    violations.append(msg.text)
+                    if "outside.invalid" in msg.text and "img-src" in msg.text
+                    else None
+                ),
+            )
+            page.locator("#discussionTabs [data-key=files]").click()
+            page.locator("#activity .batchBlock summary").click()
+            page.locator("#activity .linkItem").filter(has_text="index.html").click()
+            nested = page.frame_locator("#fileBody iframe")
+            nested.get_by_text("Ready", exact=True).wait_for()
+            assert (
+                nested.locator("p").evaluate("e=>getComputedStyle(e).color")
+                == "rgb(0, 128, 128)"
+            )
+            assert (
+                nested.locator("img").first.evaluate(
+                    "async e=>{await e.decode();return e.naturalWidth}"
+                )
+                == 15
+            )
+            assert violations and not external, (violations, external)
+            page.locator("#closePreview").click()
             page.locator("#editor [data-op=close]").click()
+            page.unroute("https://outside.invalid/**")
             page.locator("#language").select_option("en")
+            page.locator("html[lang=en]").wait_for()
             page.locator("#editor").wait_for(state="hidden")
             page.locator(f'.card[data-id="{tid}"]').click()
             page.emulate_media(color_scheme="dark")

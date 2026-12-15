@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import office_views
 import io
 import re
 import zipfile
@@ -39,11 +40,9 @@ def table(rows, clipped=False):
     return dict(kind="table", rows=result, truncated=clipped)
 
 
-def spreadsheet(read_xml, names):
-    sheets = sorted(
-        (n for n in names if re.fullmatch(r"xl/worksheets/sheet[0-9]+\.xml", n)),
-        key=lambda n: (len(n), n),
-    )
+def spreadsheet(read_xml, names, page):
+    sheets = office_views.ordered_parts(names, read_xml, excel=True)
+    selected = page or 0
     strings = []
     if "xl/sharedStrings.xml" in names:
         strings = [
@@ -71,14 +70,23 @@ def spreadsheet(read_xml, names):
                 )
             if cell.get("t") == "inlineStr":
                 value = "".join(v.text or "" for v in cell.iterfind(".//{*}t"))
+            if not value and (formula := cell.findtext("{*}f")):
+                value = "=" + formula
+            elif cell.get("t") == "b":
+                value = "TRUE" if value == "1" else "FALSE"
             yield value
             column += 1
 
-    rows = read_xml(sheets[0]).iterfind(".//{*}sheetData/{*}row")
-    return table((cells(row) for row in rows), len(sheets) > 1)
+    rows = read_xml(sheets[selected][0]).iterfind(".//{*}sheetData/{*}row")
+    result = table((cells(row) for row in rows), len(sheets) > 1 and page is None)
+    if page is not None:
+        result.update(pages=len(sheets), page=selected, label=sheets[selected][1])
+        if 1 < len(sheets) <= 250:
+            result["sheets"] = [name for _, name in sheets]
+    return result
 
 
-def office(content, ext):
+def office(content, ext, page=None):
     remaining = XML_LIMIT
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
 
@@ -97,20 +105,29 @@ def office(content, ext):
                 raise ValueError
             return ET.fromstring(raw.decode("utf-8-sig"))
 
+        names = set(archive.namelist())
         if ext == "xlsx":
-            return spreadsheet(read_xml, archive.namelist())
+            return spreadsheet(read_xml, names, page)
         files = (
             ["word/document.xml"]
             if ext == "docx"
-            else sorted(
-                (
-                    n
-                    for n in archive.namelist()
-                    if re.fullmatch(r"ppt/slides/slide[0-9]+\.xml", n)
-                ),
-                key=lambda n: (len(n), n),
-            )
+            else [
+                path
+                for path, _ in office_views.ordered_parts(names, read_xml, excel=False)
+            ]
         )
+        if page is not None:
+            part = files[page]
+            blocks, clipped = office_views.blocks(
+                archive, names, read_xml, part, read_xml(part), TEXT_LIMIT
+            )
+            return dict(
+                kind="document",
+                blocks=blocks,
+                truncated=clipped,
+                pages=len(files),
+                page=page,
+            )
         chunks = []
         used = 0
         for name in files[:40]:
@@ -132,11 +149,13 @@ def office(content, ext):
         )
 
 
-def render(name: str, content: bytes) -> dict:
+def render(name: str, content: bytes, page=None) -> dict:
     ext = name.rsplit(".", 1)[-1].lower()
     try:
+        if page is not None and (type(page) is not int or page < 0):
+            raise ValueError
         if ext in ("docx", "xlsx", "pptx"):
-            return office(content, ext)
+            return office(content, ext, page)
         if ext not in TEXT and name.lower() not in (
             "readme",
             "license",
@@ -174,3 +193,58 @@ def render(name: str, content: bytes) -> dict:
         zlib.error,
     ):
         return {"kind": "unsupported"}
+
+
+def pdf_page(content, page):
+    """Optional local fallback when a browser has no PDF viewer."""
+    import base64
+    import shutil
+    import subprocess
+
+    info = shutil.which("pdfinfo")
+    renderer = shutil.which("pdftoppm")
+    if (
+        not content.startswith(b"%PDF-")
+        or type(page) is not int
+        or page < 0
+        or not info
+        or not renderer
+    ):
+        return {"kind": "unsupported"}
+
+    def run(*args):
+        return subprocess.run(
+            args,
+            input=content,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=10,
+        ).stdout
+
+    try:
+        match = re.search(rb"^Pages:\s+(\d+)", run(info, "-"), re.MULTILINE)
+        if not match or page >= int(match[1]):
+            return {"kind": "unsupported"}
+        image = run(
+            renderer,
+            "-png",
+            "-singlefile",
+            "-scale-to",
+            "1440",
+            "-f",
+            str(page + 1),
+            "-l",
+            str(page + 1),
+            "-",
+        )
+        if image.startswith(b"\x89PNG"):
+            return dict(
+                kind="pdf",
+                page=page,
+                pages=int(match[1]),
+                image=base64.b64encode(image).decode(),
+            )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return {"kind": "unsupported"}

@@ -952,11 +952,34 @@ def dispatch(kind: str, fields: dict) -> dict:
         import preview
 
         item = next(e for e in items if e["id"] == rid)
+        result = preview.render(item["name"], content, fields.get("page"))
+        if (
+            fields.get("interactive")
+            and item["name"].lower().endswith((".html", ".htm"))
+            and "connection" in fields
+            and result["kind"] == "text"
+        ):
+            import prototypes
+
+            tid = fields.get("task")
+            if not tid and item.get("source_path"):
+                tid = next(
+                    (
+                        t["id"]
+                        for t in overview(head, identity(), False)["tasks"]
+                        if rid in t.get("resources", [])
+                    ),
+                    None,
+                )
+            if tid:
+                result["_prototype"] = prototypes.manifest(
+                    rid, history_for(head, tid), items
+                )
         return dict(
             id=rid,
             name=item["name"],
             size=len(content),
-            **preview.render(item["name"], content),
+            **result,
         )
     if kind == "bundle":
         ctx, view = task_context(head, fields["task"])
