@@ -67,6 +67,19 @@ function draftDelivery() {
     ? { delivery, files }
     : null;
 }
+function readTaskFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve({
+        name: file.name,
+        content: reader.result.split(",")[1],
+        relative: file.webkitRelativePath?.split("/").slice(1).join("/"),
+      });
+    reader.onerror = reader.onabort = () => reject(Error(ui("文件读取失败")));
+    reader.readAsDataURL(file);
+  });
+}
 async function submitDelivery(kind, fields, draft) {
   const { delivery, files } = draft;
   if (files.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) {
@@ -79,25 +92,7 @@ async function submitDelivery(kind, fields, draft) {
   dialog.inert = true;
   document.body.setAttribute("aria-busy", "true");
   try {
-    delivery.files = await Promise.all(
-      files.map(
-        (file) =>
-          new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () =>
-              resolve({
-                name: file.name,
-                content: reader.result.split(",")[1],
-                relative: file.webkitRelativePath
-                  ?.split("/")
-                  .slice(1)
-                  .join("/"),
-              });
-            reader.onerror = () => reject(Error(ui("文件读取失败")));
-            reader.readAsDataURL(file);
-          }),
-      ),
-    );
+    delivery.files = await Promise.all(files.map(readTaskFile));
     busy = false;
     await api(
       kind,

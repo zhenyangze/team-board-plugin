@@ -131,7 +131,7 @@ function addItem(op) {
     t("保存"),
   );
 }
-async function fileRequest(id, kind, signal, page) {
+async function fileRequest(id, kind, signal, page, batch) {
   const response = await fetch("/api", {
     method: "POST",
     signal,
@@ -141,6 +141,7 @@ async function fileRequest(id, kind, signal, page) {
       connection: data.connection,
       resource: id,
       page,
+      batch,
       ...(kind === "preview" && {
         interactive: true,
         task: workspace?.card.id,
@@ -150,12 +151,15 @@ async function fileRequest(id, kind, signal, page) {
   if (!response.ok) throw Error((await response.json()).error);
   return response;
 }
-async function download(id) {
+async function download(id, batch) {
   try {
     const response = await fileRequest(id, "download");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(await response.blob());
-    link.download = resource(id).name;
+    const entry = workspace?.batchIndex
+      .get(batch)
+      ?.files.find((f) => f.id === id);
+    link.download = entry?.path.split("/").pop() || resource(id).name;
     document.body.append(link);
     link.click();
     link.remove();
@@ -163,6 +167,8 @@ async function download(id) {
   } catch (err) {
     if ($("#preview").open)
       $("#fileStatus").textContent = serverMessage(err.message);
+    else if ($("#fileOptions").open)
+      $("#revisionError").textContent = serverMessage(err.message);
     else if (dialog.open) $("#error").textContent = serverMessage(err.message);
     else toast(serverMessage(err.message));
   }
@@ -190,7 +196,7 @@ function taskFlags(card) {
 function taskName(card, id) {
   return task(id)?.title || card?.archived_links?.[id] || id;
 }
-function related(card, p) {
+function related(card, p, batches = []) {
   const links = (ids, label) =>
     ids.length
       ? `<div class="badges"><small>${t(label)}</small>${ids.map((id) => (task(id) ? btn("related", esc(task(id).title), id) : btn("archivedTask", esc(taskName(card, id)) + " (" + t("已归档") + ")", id))).join(" ")}</div>`
@@ -204,6 +210,11 @@ function related(card, p) {
     (card.resources.length > 3 ? [] : card.resources)
       .map((id) => {
         const r = resource(id);
+        const batch = batches.findLast((b) => b.files.some((f) => f.id === id));
+        if (r && batch) {
+          const entry = batch.files.find((f) => f.id === id);
+          return `<span data-batch="${esc(batch.id)}">${btn("preview", fileIcon(r) + esc(entry.path), id, "linkItem")}</span>`;
+        }
         return r
           ? btn("preview", fileIcon(r) + esc(pathLabel(r)), id, "linkItem")
           : "";

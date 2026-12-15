@@ -496,3 +496,71 @@
 .record .batchBlock summary {
   margin: 0;
 }
+
+.batchRows .linkItem {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.batchRows .fileMore {
+  flex-shrink: 0;
+  font-size: 14px;
+  padding: 2px 9px;
+}
+#fileOptions {
+  width: min(430px, 94vw);
+  overflow-wrap: anywhere;
+}
+#revisionTitle {
+  margin: 6px 0 16px;
+  font-size: 18px;
+}
+.fileCommands,
+.revisionHistory .row {
+  flex-wrap: wrap;
+}
+.revisionHelp {
+  margin: 12px 0;
+}
+.revisionHelp,
+.revisionHistory small {
+  color: var(--muted);
+  display: block;
+  font-size: 13px;
+}
+#revisionChoice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #438b7414;
+  padding: 12px;
+  border-radius: 10px;
+}
+#revisionChoice button {
+  flex-shrink: 0;
+}
+#revisionError:not(:empty) {
+  color: var(--green);
+  margin: 12px 0;
+}
+.revisionHistory {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+  margin-top: 18px;
+}
+.revisionHistory summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.revisionHistory .row {
+  margin-top: 14px;
+}
+.revisionHistory span {
+  margin-right: auto;
+}
+#unlinkFile {
+  margin-top: 15px;
+  padding-inline: 0;
+  color: var(--muted);
+}

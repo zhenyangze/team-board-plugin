@@ -111,6 +111,8 @@ def prompt(ctx: dict, lang: str) -> str:
                 field(name, f"V{batch['number']} #{key} · " + events[key]["note"], 900)
                 if key not in chosen:
                     chosen.append(key)
+                    if not batch["files"]:
+                        continue
                     lines.append(
                         f"team-board bundle {tid} --batch {key} --output {key}.zip"
                     )

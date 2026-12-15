@@ -10,6 +10,7 @@ import zipfile
 import library
 
 DECISIONS = ("baseline", "adopt")
+REVISIONS = ("update-file", "unlink-file")
 
 
 def path_for(value):
@@ -33,22 +34,53 @@ def attachments(event):
     return event.get("delivery", {}).get("attachments") or event.get("attachments", [])
 
 
+def is_batch(event):
+    # Removing the last file still produces a visible, empty revision.
+    return not event.get("discussion") and bool(
+        attachments(event) or event.get("unlinked")
+    )
+
+
+def original_path(item):
+    return item.get("source_path") or item["name"].removeprefix(item["id"][:8] + "-")
+
+
+def revision_target(history, items, task, fields):
+    if task["completed"] or task["archived"] or task["conflict"]:
+        raise ValueError("请先核对任务状态")
+    latest = next((e for e in reversed(history) if is_batch(e)), None)
+    if not latest or latest["id"] != fields["batch"]:
+        raise ValueError("附件版本已变化，请从最新版本操作")
+    ids = attachments(latest)
+    target = fields["resource"]
+    if target not in ids or len(set(ids)) != len(ids):
+        raise ValueError("找不到此版本的附件")
+    index = {
+        r["id"]: r
+        for r in items
+        if r["kind"] == "upload" and r["project"] == task["project"]
+    }
+    if not all(rid in index for rid in ids):
+        raise ValueError("任务关联资料缺失")
+    paths = [path_for(original_path(index[rid])) for rid in ids]
+    if len(set(paths)) != len(paths):
+        raise ValueError("附件路径冲突，请分开下载")
+    return list(ids), index[target], paths[ids.index(target)]
+
+
 def batches(history, resources):
     index = {item["id"]: item for item in resources}
     result = []
     previous = {}
     for e in history:
         ids = attachments(e)
-        if e.get("discussion") or not ids:
+        if not is_batch(e):
             continue
         files = []
         current = {}
         for rid in ids:
             item = index.get(rid, {})
-            # Older versions prefixed a duplicate name with its own resource ID.
-            name = item.get("source_path") or item.get("name", rid).removeprefix(
-                rid[:8] + "-"
-            )
+            name = original_path(item) if item else rid
             fingerprint = item.get("sha256") or rid
             change = (
                 "added"
@@ -75,9 +107,9 @@ def decide(operation, fields, task, project, me, history, event):
     if task["archived"] or task["completed"] or task["conflict"]:
         raise ValueError("请先核对任务状态")
     target = fields["batch"]
-    rows = [e for e in history if not e.get("discussion") and attachments(e)]
+    rows = [e for e in history if is_batch(e)]
     number = next((i for i, e in enumerate(rows, 1) if e["id"] == target), None)
-    if not number:
+    if not number or not attachments(rows[number - 1]):
         raise ValueError("找不到附件版本")
     if operation == "baseline":
         if me != task["creator"] and project["role"] not in ("owner", "admin"):
@@ -114,19 +146,22 @@ def archive(ctx, items, selector, git):
         selector = ctx["task"].get("baseline")
     elif selector == "latest" and versions:
         selector = versions[-1]["id"]
-    paths = {}
+    # One blob may appear at the same relative path in several versions.
+    paths = []
+    grouped = set()
     for batch in versions:
         if all_files or batch["id"] == selector:
             prefix = f"V{batch['number']}/" if all_files else ""
             for item in batch["files"]:
-                paths[item["id"]] = prefix + path_for(item["path"])
+                paths.append((item["id"], prefix + path_for(item["path"])))
+                grouped.add(item["id"])
     if all_files:
         if ctx["missing_resources"]:
             raise ValueError("任务关联资料缺失")
         for item in ctx["resources"]:
-            if item["kind"] == "upload" and item["id"] not in paths:
-                paths[item["id"]] = (
-                    "linked/" + item["id"] + "-" + path_for(item["name"])
+            if item["kind"] == "upload" and item["id"] not in grouped:
+                paths.append(
+                    (item["id"], "linked/" + item["id"] + "-" + path_for(item["name"]))
                 )
     if not paths:
         raise ValueError("找不到附件版本")
@@ -136,7 +171,7 @@ def archive(ctx, items, selector, git):
     folders = set()
     try:
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as out:
-            for rid, path in paths.items():
+            for rid, path in paths:
                 if rid not in by_id:
                     raise ValueError("任务关联资料缺失")
                 key = unicodedata.normalize("NFC", path).casefold()

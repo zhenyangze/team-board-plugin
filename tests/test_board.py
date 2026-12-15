@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -42,6 +43,172 @@ class BoardTest(unittest.TestCase):
             "验收搜索",
         )["id"]
         self.call("b", "pull")
+
+    def test_incremental_file_versions_and_removal(self):
+        folder = self.root / "demo"
+        (folder / "css").mkdir(parents=True)
+        index = folder / "index.html"
+        index.write_text('<link rel="stylesheet" href="css/theme.css">')
+        css = folder / "css/theme.css"
+        css.write_text("body{color:red}")
+        original = self.call(
+            "a",
+            "create",
+            self.project,
+            "Demo",
+            "--owner",
+            "b@team.test",
+            "--file-root",
+            folder,
+            "--file",
+            index,
+            "--file",
+            css,
+        )
+        tid = original["id"]
+        html, old = original["attachments"]
+        self.call("a", "baseline", tid, tid, "--expected", tid)
+        base = self.call("b", "context", tid)
+        self.call("b", "adopt", tid, tid, "--expected", base["task"]["heads"][0]["id"])
+        self.call("a", "pull")
+        renamed = folder / "edited.css"
+        renamed.write_text("body{color:blue}")
+        for bad in (css, index):
+            self.call(
+                "a", "update-file", tid, old, "--batch", tid, "--file", bad, fail=True
+            )
+        new = self.call(
+            "a",
+            "update-file",
+            tid,
+            old,
+            "--batch",
+            tid,
+            "--file",
+            renamed,
+            "--note",
+            "Apply " + str(renamed),
+        )
+        self.assertTrue(new["synced"])
+        self.assertEqual(new["attachments"], [html, new["replacement"]])
+        self.assertEqual(new["path"], "css/theme.css")
+        self.call(
+            "b", "update-file", tid, old, "--batch", tid, "--file", renamed, fail=True
+        )
+        ctx = self.call("b", "context", tid, "--verify-files")
+        self.assertEqual(ctx["task"]["adopted"], tid)
+        self.assertEqual(ctx["task"]["baseline"], tid)
+        self.assertNotIn(str(folder), json.dumps(ctx))
+        self.assertEqual(
+            [f["change"] for f in ctx["batches"][-1]["files"]], ["same", "changed"]
+        )
+        self.assertEqual(set(ctx["verified_files"]), {old, html, new["replacement"]})
+        self.assertEqual(set(ctx["task"]["resources"]), set(new["attachments"]))
+        self.call("b", "unlink-file", tid, html, "--batch", tid, fail=True)
+        self.call("b", "unlink-file", tid, old, "--batch", new["id"], fail=True)
+        self.call("b", "bundle", tid, "--output", self.root / "all.zip")
+        with zipfile.ZipFile(self.root / "all.zip") as archive:
+            self.assertEqual(len(archive.namelist()), 4)
+            for version, style in [(1, css), (2, renamed)]:
+                self.assertEqual(
+                    archive.read(f"V{version}/index.html"), index.read_bytes()
+                )
+                self.assertEqual(
+                    archive.read(f"V{version}/css/theme.css"), style.read_bytes()
+                )
+        unlinked = self.call(
+            "b", "unlink-file", tid, new["replacement"], "--batch", new["id"]
+        )
+        self.assertEqual(unlinked["attachments"], [html])
+        final = self.call("b", "unlink-file", tid, html, "--batch", unlinked["id"])
+        ctx = self.call("a", "context", tid, "--verify-files")
+        self.assertEqual(ctx["task"]["resources"], [])
+        self.assertEqual(ctx["batches"][-1]["files"], [])
+        self.assertEqual(ctx["task"]["latest_batch"], final["id"])
+        self.assertEqual(ctx["task"]["adopted"], tid)
+        self.call(
+            "a", "baseline", tid, final["id"], "--expected", final["id"], fail=True
+        )
+        self.assertEqual(len(ctx["verified_files"]), 3)
+        self.assertEqual(len(self.call("a", "library", self.project)), 3)
+
+    def test_one_of_twenty_adds_only_one_blob(self):
+        source = self.root / "prototype"
+        source.mkdir()
+        files = [
+            source / name
+            for name in [
+                "index.html",
+                "theme.css",
+                *(f"step-{n}.js" for n in range(18)),
+            ]
+        ]
+        for path in files:
+            path.write_text("/* " + path.name + " */")
+        initial = self.call(
+            "a",
+            "create",
+            self.project,
+            "20 files",
+            *[arg for path in files for arg in ("--file", path)],
+        )
+        tid = initial["id"]
+        files[1].write_text("body{color:navy}")
+        revised = self.call(
+            "a",
+            "update-file",
+            tid,
+            initial["attachments"][1],
+            "--batch",
+            tid,
+            "--file",
+            files[1],
+        )
+        self.assertTrue(revised["synced"])
+        changes = self.git(
+            "--git-dir",
+            str(self.remote),
+            "diff",
+            "--name-only",
+            initial["revision"],
+            revised["revision"],
+            "--",
+            "library/",
+        ).splitlines()
+        self.assertEqual(
+            changes, [f"library/{self.project}/{revised['replacement']}.blob"]
+        )
+        self.assertEqual(
+            len(set(revised["attachments"]) & set(initial["attachments"])), 19
+        )
+        target = self.root / "latest.zip"
+        self.call("b", "bundle", tid, "--batch", "latest", "--output", target)
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(len(archive.namelist()), 20)
+            for path in files:
+                self.assertEqual(archive.read(path.name), path.read_bytes())
+
+    def test_update_file_enforces_role_and_head(self):
+        src = self.root / "file.md"
+        src.write_text("draft")
+        created = self.call("a", "create", self.project, "Document", "--file", src)
+        tid = created["id"]
+        src.write_text("edited")
+        args = [
+            "update-file",
+            tid,
+            created["attachments"][0],
+            "--batch",
+            tid,
+            "--file",
+            src,
+        ]
+        self.call("b", *args, fail=True)
+        self.call("a", "role", self.project, "b@team.test", "viewer")
+        self.call("b", *args, fail=True)
+        self.call("a", "change", tid, "--note", "Stage", "--stage", "开发")
+        self.call("a", *args, "--expected", tid, fail=True)
+        self.assertEqual(len(self.call("a", "context", tid)["batches"]), 1)
 
     def test_portable_task_inputs_after_move_and_new_machine(self):
         source = self.root / "client data"

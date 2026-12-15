@@ -245,7 +245,9 @@ def attach(event, fields, view, project, operation, git, check) -> list:
     return uploads
 
 
-def upload_files(event, sources, view, project, git, check, paths=None) -> list:
+def upload_files(
+    event, sources, view, project, git, check, paths=None, *, replacement=None
+) -> list:
     """Stage task inputs and deliverables without persisting client paths."""
     if not isinstance(sources, list):
         raise ValueError("无效的附件")
@@ -273,6 +275,14 @@ def upload_files(event, sources, view, project, git, check, paths=None) -> list:
         else:
             raise ValueError("无效的附件")
         check_name(name)
+        if replacement:
+            # Preserve the original relative path even for a renamed local copy.
+            path = replacement
+            original = path.rsplit("/", 1)[-1]
+            if Path(name).suffix.lower() != Path(original).suffix.lower():
+                raise ValueError("请选择与原附件格式相同的文件")
+            name = original
+            check_name(name)
         if path != name:
             if not bundles.path_for(path).endswith("/" + name):
                 raise ValueError("附件路径无效")

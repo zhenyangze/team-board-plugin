@@ -243,7 +243,7 @@ function refreshWorkspace(detail, kind) {
   if (stale && current && $("#versionBox"))
     $("#versionBox").innerHTML = versionPanel(current, w.history, w.batches);
   if (!stale && kind !== "open")
-    $("#taskLinks").innerHTML = related(current, p);
+    $("#taskLinks").innerHTML = related(current, p, w.batches);
   $("#discussionError").textContent = stale
     ? t("任务状态已更新，请重新打开卡片核对")
     : data.pending

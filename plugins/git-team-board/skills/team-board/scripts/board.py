@@ -134,7 +134,7 @@ def make_card(history: list, project: dict) -> dict:
         require(e.get("task", e["id"]) == first["id"], "错误的任务编号")
         if e["kind"] == "note":
             continue
-        if bundles.attachments(e):
+        if bundles.is_batch(e):
             latest_batch = e["id"]
         if e["kind"] != "create":
             require(
@@ -371,6 +371,18 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             batch=fields["batch"],
             expected=fields["expected"],
             note=languages.translate(label, LANG),
+        )
+    if operation in bundles.REVISIONS:
+        require("expected" in fields, "任务状态已更新，请重新打开卡片核对")
+        kind = "change"
+        label = "更新附件" if operation == "update-file" else "移除附件关联"
+        fields = dict(
+            task=fields["task"],
+            batch=fields["batch"],
+            resource=fields["resource"],
+            files=fields.get("files", []),
+            expected=fields["expected"],
+            note=fields.get("note") or languages.translate(label, LANG),
         )
     uploads = []
     if kind in delivery.WRITES:
@@ -657,6 +669,48 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     uploads = delivery.attach(
                         event, fields, view, project["id"], intent, git, check
                     )
+            if operation in bundles.REVISIONS:
+                ids, original, path = bundles.revision_target(
+                    previous, view["library"], task, fields
+                )
+                delivery.check_content(event["note"].encode())
+                event["note"] = clean(event["note"] + " · " + path, 30000)
+                event["base_batch"] = fields["batch"]
+                target = original["id"]
+                if operation == "update-file":
+                    require(
+                        isinstance(fields["files"], list) and len(fields["files"]) == 1,
+                        "请选择一个附件",
+                    )
+                    uploads = delivery.upload_files(
+                        event,
+                        fields["files"],
+                        view,
+                        project["id"],
+                        git,
+                        check,
+                        replacement=path,
+                    )
+                    require(
+                        uploads[0]["blob"] != original["blob"],
+                        "文件内容未变化，无需更新",
+                    )
+                    ids[ids.index(target)] = uploads[0]["id"]
+                    event["replaces"] = target
+                else:
+                    ids.remove(target)
+                    event["unlinked"] = target
+                event["attachments"] = ids
+                event["resources"] = sorted(set(event["resources"]) - {target})
+                if receipt is not None:
+                    receipt.update(
+                        task=task["id"],
+                        batch=event["id"],
+                        base_batch=fields["batch"],
+                        attachments=ids,
+                        resource=target,
+                        path=path,
+                    )
             if operation in ("create", "change") and fields.get("files"):
                 require("delivery" not in fields, "无效的附件")
                 delivery.check_content(event["note"].encode())
@@ -715,6 +769,8 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                 for item in uploads
             ],
         )
+    if receipt is not None and operation == "update-file":
+        receipt["replacement"] = uploads[0]["id"]
     if receipt is not None and operation in delivery.WRITES:
         if operation == "progress":
             receipt.update(progress=action, stage_changed=task["stage"] != stage)
@@ -892,7 +948,10 @@ def dispatch(kind: str, fields: dict) -> dict:
     if (
         head
         and "expected" not in fields
-        and (kind in delivery.WRITES or (kind == "change" and fields.get("files")))
+        and (
+            kind in (*delivery.WRITES, *bundles.REVISIONS)
+            or (kind == "change" and fields.get("files"))
+        )
     ):
         cached = next(
             (
@@ -911,6 +970,7 @@ def dispatch(kind: str, fields: dict) -> dict:
             "accept",
             "archive",
             *bundles.DECISIONS,
+            *bundles.REVISIONS,
             *delivery.WRITES,
             *discussion.WRITES,
         )
@@ -922,11 +982,18 @@ def dispatch(kind: str, fields: dict) -> dict:
         try:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            if kind in ("claim", "accept", "progress", *bundles.DECISIONS):
+            if kind in (
+                "claim",
+                "accept",
+                "progress",
+                *bundles.DECISIONS,
+                *bundles.REVISIONS,
+            ):
                 raise ValueError("无法核对最新负责人，请联网后重试") from None
         head = ref(LOCAL)
     if "revision" in fields and kind not in (
         *discussion.WRITES,
+        *bundles.REVISIONS,
         "sync",
         "push",
         "pull",
@@ -973,7 +1040,7 @@ def dispatch(kind: str, fields: dict) -> dict:
                 )
             if tid:
                 result["_prototype"] = prototypes.manifest(
-                    rid, history_for(head, tid), items
+                    rid, history_for(head, tid), items, fields.get("batch")
                 )
         return dict(
             id=rid,
@@ -1010,6 +1077,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         in (
             *library.KINDS,
             *bundles.DECISIONS,
+            *bundles.REVISIONS,
             *delivery.WRITES,
             *discussion.WRITES,
             "accept",
@@ -1284,6 +1352,15 @@ def main() -> None:
             required=True,
             help="核对任务状态版本，可重复",
         )
+    for op in bundles.REVISIONS:
+        cmd = commands.add_parser(op)
+        cmd.add_argument("task")
+        cmd.add_argument("resource")
+        cmd.add_argument("--batch", required=True, help="附件版本编号")
+        cmd.add_argument("--expected", action="append", help="核对任务状态版本，可重复")
+        cmd.add_argument("--note")
+        if op == "update-file":
+            cmd.add_argument("--file", dest="files", nargs=1, type=Path, required=True)
     cmd = commands.add_parser("bundle")
     cmd.add_argument("task")
     cmd.add_argument(
@@ -1491,7 +1568,7 @@ def main() -> None:
             if args.command in delivery.WRITES
             else {k: v for k, v in vars(args).items() if v is not None}
         )
-        if args.command in ("create", "change") and args.files:
+        if args.command in ("create", "change", "update-file") and args.files:
             with tempfile.TemporaryDirectory(prefix="team-board-inputs-") as tmp:
                 result = action(
                     args.command, delivery.capture_inputs(fields, Path(tmp))

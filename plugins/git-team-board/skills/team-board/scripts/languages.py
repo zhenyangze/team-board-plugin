@@ -57,6 +57,8 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "update-file":"更新附件",
+    "unlink-file":"移除附件关联",
     "bundle": "下载附件 ZIP",
     "baseline": "设为定稿",
     "adopt": "确认采用",

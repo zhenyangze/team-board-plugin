@@ -29,10 +29,12 @@ TYPES = {
 }
 
 
-def manifest(rid, history, items):
+def manifest(rid, history, items, batch=None):
     # Only the original upload event determines membership, never nearby
     # timestamps, project-wide names or the currently approved revision.
-    for event in history:
+    for event in reversed(history):
+        if batch and event["id"] != batch:
+            continue
         ids = bundles.attachments(event)
         if event.get("discussion") or rid not in ids:
             continue
@@ -43,7 +45,7 @@ def manifest(rid, history, items):
             item = index.get(key)
             if not item or item["project"] != history[0]["project"]:
                 return
-            name = item.get("source_path") or item["name"].removeprefix(key[:8] + "-")
+            name = bundles.original_path(item)
             mime = TYPES.get(name.split(".")[-1].lower())
             if not mime:
                 continue

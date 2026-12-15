@@ -251,10 +251,13 @@ async function api(kind, fields = {}) {
     schedule(result.synced === undefined ? 0 : undefined);
     if (result.message) toast(serverMessage(result.message));
     if (!data.me) configure();
+    return result;
   } catch (e) {
     if (saving) $("#status").textContent = ui("请核对保存结果");
     schedule(0);
-    if (discussing && workspace)
+    if ($("#fileOptions").open)
+      $("#revisionError").textContent = serverMessage(e.message);
+    else if (discussing && workspace)
       $("#discussionError").textContent = serverMessage(e.message);
     else if (dialog.open) $("#error").textContent = serverMessage(e.message);
     else toast(serverMessage(e.message));
@@ -775,7 +778,7 @@ function taskForm(id, records, batches) {
     : "";
   const canEdit = writable(p) && (admin(p) || t.creator === data.me || mine(t));
   const claimable = !t.owner && !t.conflict && !t.archived;
-  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}<div id="versionBox">${versionPanel(t, records, batches)}</div>${original}<div id="taskLinks">${related(t, p)}</div>${conflict}`;
+  const title = `<div class="between taskIdentity"><small>${esc(p.name)} · #${id}</small>${copyButton(id, true)}</div><input type="hidden" name="task" value="${id}">${assignmentPanel(t, p)}<div id="versionBox">${versionPanel(t, records, batches)}</div>${original}<div id="taskLinks">${related(t, p, batches)}</div>${conflict}`;
   const info =
     "<small>" +
     ui("仓库成员可读。自动通知任务创建者和相关负责人。") +
@@ -1062,10 +1065,13 @@ document.addEventListener("click", (e) => {
       addItem(op);
       break;
     case "download":
-      download(id);
+      download(id, b.closest("[data-batch]")?.dataset.batch);
+      break;
+    case "fileOptions":
+      openFileOptions(b.closest("[data-batch]").dataset.batch, id);
       break;
     case "preview":
-      previewFile(id);
+      previewFile(id, [], undefined, b.closest("[data-batch]")?.dataset.batch);
       break;
     case "subtask":
       if (leaveDraft()) createTask(project(task(id).project), id);

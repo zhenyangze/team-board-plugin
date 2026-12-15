@@ -356,7 +356,7 @@ async function displayMedia(blob, type, name, signal) {
   previewBody.append(media);
 }
 
-async function previewFile(id, trail = [], state = libraryState()) {
+async function previewFile(id, trail = [], state = libraryState(), batch) {
   const file = resource(id);
   if (!file) return;
   resetPreview();
@@ -364,7 +364,11 @@ async function previewFile(id, trail = [], state = libraryState()) {
   const { signal } = previewRequest;
   const dir = file.kind === "mkdir";
   const ext = file.name.split(".").pop().toLowerCase();
-  $("#fileTitle").textContent = file.name;
+  const version = workspace?.batchIndex?.get(batch);
+  const entry = version?.files.find((f) => f.id === id);
+  $("#fileTitle").textContent = entry
+    ? "V" + version.number + " · " + entry.path
+    : file.name;
   $("#fileKind").textContent = dir
     ? t("文件夹")
     : t("预览") +
@@ -388,7 +392,7 @@ async function previewFile(id, trail = [], state = libraryState()) {
   const save = $("#saveFile");
   save.hidden = dir;
   save.textContent = t("下载");
-  save.onclick = () => download(file.id);
+  save.onclick = () => download(file.id, batch);
   if (!drawer.open) drawer.showModal();
   $("#closePreview").focus();
   previewBody.scrollTop = 0;
@@ -415,6 +419,8 @@ async function previewFile(id, trail = [], state = libraryState()) {
       id,
       type ? "download" : "preview",
       signal,
+      undefined,
+      batch,
     );
     const content = type ? await response.blob() : await response.json();
     if (signal.aborted) return;
