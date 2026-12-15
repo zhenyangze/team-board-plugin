@@ -2,6 +2,10 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.16.1 — 2026-12-15
+
+- Keep the close button in the upper-right corner of the task dialog across both panes, with a larger touch target on phones. Closing still checks for unsaved drafts.
+
 ## 1.16.0 — 2026-12-15
 
 - Open tasks in a reading view with the description, attachment version and latest handoff. Show the next action based on project stages, assignment and permissions.

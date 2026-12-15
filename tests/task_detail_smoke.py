@@ -47,10 +47,27 @@ def check(root, browser):
         stage = loc("#fields [name=stage]")
         note = loc("#fields [name=note]")
 
+        close = editor.locator('[data-op="close"]')
+
+        def check_close():
+            assert close.evaluate("""button => {
+                const dialog = button.closest("dialog");
+                const b = button.getBoundingClientRect(), d = dialog.getBoundingClientRect();
+                const clear = [...dialog.querySelectorAll("#heading,#mobileTab,#discussionTabs button")]
+                  .every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.right <= b.left || r.top >= b.bottom || r.bottom <= b.top;
+                  });
+                return clear && b.top >= d.top && b.top - d.top <= 18 &&
+                  b.right <= d.right && d.right - b.right <= 18 && b.width >= 36 &&
+                  button === document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+            }""")
+
         def open_task():
             loc(f'.card[data-id="{tid}"]').click()
             loc(".taskMeta").wait_for()
             assert not loc("#fields :is(input,select,textarea):visible").count()
+            check_close()
             assert primary.count() == 1
             assert primary.evaluate("""b => {
                 const r=b.getBoundingClientRect(), d=b.closest('dialog').getBoundingClientRect();
@@ -117,17 +134,26 @@ def check(root, browser):
         assert "桌面端" in loc("#fields").inner_text()
         assert loc("#versionBox .versionNote").count() == 0
         snap("task-detail")
+        for width in (1024, 861, 860, 360):
+            page.set_viewport_size({"width": width, "height": 740})
+            check_close()
         page.set_viewport_size({"width": 390, "height": 844})
         page.emulate_media(color_scheme="dark")
         assert primary.evaluate(
             "b=>b.getBoundingClientRect().bottom<b.closest('dialog').getBoundingClientRect().bottom"
         )
+        check_close()
         snap("mobile-dark")
         loc("#fields [data-op=taskTab][data-id=handoffs]").click()
         loc("#activity").wait_for()
+        check_close()
         loc("#mobileTab").click()
         primary.click()
         note.fill("草稿")
+        check_close()
+        page.once("dialog", lambda d: d.dismiss())
+        close.click()
+        assert note.input_value() == "草稿"
         page.once("dialog", lambda d: d.dismiss())
         loc("#actions [data-id=cancel]").click()
         assert note.input_value() == "草稿"
