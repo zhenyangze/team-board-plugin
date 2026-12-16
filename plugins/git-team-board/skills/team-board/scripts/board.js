@@ -1019,15 +1019,6 @@ document.addEventListener("click", (e) => {
     case "mobileTab":
       mobileTab();
       break;
-    case "accept":
-      if (dialog.dataset.dirty || hasDiscussionDraft())
-        $("#error").textContent = ui("请先保存当前编辑，再确认接手。");
-      else
-        api("accept", {
-          task: id,
-          assignment: (workspace?.card || task(id)).handoff.id,
-        });
-      break;
     case "outline":
       insertOutline();
       break;

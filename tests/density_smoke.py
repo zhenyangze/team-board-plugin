@@ -96,7 +96,12 @@ def seed(tmp):
             depends_on=["1b9773e900000000"] if i == 13 else [],
         )
         add(storage.event_path(event), event)
-        add(storage.card_path(card := board.make_card([event], project)), card)
+        card = board.make_card([event], project)
+        if event["request_acceptance"]:
+            # Simulate a card written by a client before direct assignment.
+            card["handoff"].pop("effective_at", None)
+            card["pending_acceptance"] = True
+        add(storage.card_path(card), card)
     board.git("fast-import", "--quiet", data=bytes(stream))
     assert board.synchronize()["synced"]
     return board.ref(board.LOCAL)
@@ -237,6 +242,11 @@ def check(tmp):
             )
             search.fill("")
             assert counts() == [30] * 4
+            legacy_id = f"{11 * 0x9E3779B1:016x}"[::-1]
+            search.fill("#" + legacy_id[:6])
+            legacy_card = page.locator(f'.card[data-id="{legacy_id}"]')
+            assert "待接手" not in legacy_card.inner_text()
+            assert not legacy_card.locator(".pendingTag").count()
             search.fill("#" + last[:6])
             assert counts() == [1, 0, 0, 0]
             assert page.locator(".card").get_attribute("data-id") == last
@@ -261,6 +271,10 @@ def check(tmp):
                     [sys.executable, "-B", SCRIPT, "show", "--cached"]
                 )
             )
+            legacy = next(t for t in state["tasks"] if t["id"] == legacy_id)
+            assert not legacy["pending_acceptance"]
+            assert not legacy["handoff"]["accepted_at"]
+            assert legacy["handoff"]["effective_at"] == legacy["handoff"]["at"]
             assert state["revision"] == revision
             assert state["density"] == "compact"
             assert not errors, errors

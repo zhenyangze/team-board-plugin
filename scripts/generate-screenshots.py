@@ -217,7 +217,7 @@ def seed(tmp, locale):
     run("leo", "pull")
     run(
         "leo",
-        "accept",
+        "note",
         done,
         "--note",
         tr("Reproduced on the north loop.", "已在北侧环线复现。"),
@@ -433,7 +433,8 @@ def capture(browser, tmp, locale):
             if key == "thread":
                 assert page.locator(".post").count() == 3
             if key == "review":
-                page.locator('[data-op="accept"]').wait_for()
+                page.locator(".taskMeta").wait_for()
+                assert not page.locator('[data-op="accept"]').count()
             if key == "done":
                 page.locator(".deliveryEvidence").wait_for()
             if key == "root":

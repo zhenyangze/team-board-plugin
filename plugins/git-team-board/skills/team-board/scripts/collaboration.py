@@ -1,12 +1,12 @@
-"""Read models for a personal work queue and explicit, assignment-specific receipts."""
+"""Read models for a personal work queue and immediately effective assignments."""
 
 from datetime import date, timedelta
 
-FILTERS = ("conflict", "incoming", "overdue", "today", "blocked", "soon", "waiting")
+FILTERS = ("conflict", "incoming", "overdue", "today", "blocked", "soon")
 
 
 def handoff(history: list, current: dict) -> dict | None:
-    """Carry a request across stage edits, never across a reassignment."""
+    """Carry an assignment across stage edits, never across a reassignment."""
     requests = {}
     accepted = {}
     for e in history:
@@ -15,7 +15,7 @@ def handoff(history: list, current: dict) -> dict | None:
                 accepted.setdefault((e["accepts"], e["by"]), e["at"])
             continue
         request = None
-        if e.get("request_acceptance"):
+        if e.get("assigned") or e.get("request_acceptance"):
             request = e
         elif e["owner"]:
             inherited = [requests[key] for key in e.get("parents", [])]
@@ -31,6 +31,7 @@ def handoff(history: list, current: dict) -> dict | None:
         id=event["id"],
         by=event["by"],
         at=event["at"],
+        effective_at=event["at"],
         summary=event["note"][:240],
         accepted_at=accepted.get((event["id"], current["owner"]), ""),
     )
@@ -39,26 +40,28 @@ def handoff(history: list, current: dict) -> dict | None:
 def annotate(tasks: list, projects: list, me: str, today: date) -> None:
     """Attach per-user fields to snapshot copies only, never to Git records."""
     admins = {p["id"] for p in projects if p["role"] in ("admin", "owner")}
+    first_stage = {p["id"]: p["stages"][0] for p in projects}
     end = (today + timedelta(days=3)).isoformat()
     now = today.isoformat()
     for t in tasks:
         reasons = t["focus"] = []
         open_task = not t["archived"] and not t["completed"]
         t["overdue"] = bool(open_task and t["due"] and t["due"] < now)
-        h = t.get("handoff")
-        t["pending_acceptance"] = bool(
-            open_task and h and not h["accepted_at"] and not t["conflict"]
-        )
+        # Legacy cards may have an unanswered request. Ownership comes from
+        # the assigned state, never from the presence of an explicit receipt.
+        t["pending_acceptance"] = False
         if not open_task or not me:
             continue
         mine = any(head["owner"] == me for head in t["heads"])
         if t["conflict"] and (mine or t["creator"] == me or t["project"] in admins):
             reasons.append("conflict")
-        if t["pending_acceptance"]:
-            if mine:
-                reasons.append("incoming")
-            if h["by"] == me:
-                reasons.append("waiting")
+        if (
+            mine
+            and not t["conflict"]
+            and t.get("handoff")
+            and t["stage"] == first_stage[t["project"]]
+        ):
+            reasons.append("incoming")
         if mine:
             if t["overdue"]:
                 reasons.append("overdue")

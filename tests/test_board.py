@@ -980,7 +980,10 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(view["task"]["handoff"]["id"], sent["id"])
         self.assertEqual(self.call("c", "inbox")[0]["id"], sent["id"])
         self.assertEqual(view["history"][-1]["delivery"]["commits"], ["abc1234"])
-        self.call("c", "accept", t, "--assignment", sent["id"])
+        self.assertFalse(view["task"]["pending_acceptance"])
+        self.assertTrue(view["history"][-1]["assigned"])
+        self.assertNotIn("request_acceptance", view["history"][-1])
+        self.assertFalse(any(e.get("accepts") for e in view["history"]))
         offline = self.remote.rename(self.root / "offline.git")
         try:
             result = self.call(
@@ -1358,20 +1361,23 @@ class BoardTest(unittest.TestCase):
         change(child, "--clear-parent", "--clear-dependencies")
         self.assertEqual(self.call("b", "show", "--parent", t)["tasks"], [])
 
-    def test_accept_is_specific_to_an_assignment_and_distinct_from_read(self):
+    def test_assignment_is_immediate_and_optional_receipt_is_distinct_from_read(self):
         p, tid = self.project, self.task
         self.call("b", "read", tid)
         incoming = self.call("b", "focus", "--project", p, "--filter", "incoming")
         self.assertEqual(incoming["unread"], 0)
         self.assertEqual(incoming["tasks"][0]["handoff"]["id"], tid)
-        self.assertEqual(self.call("a", "focus")["counts"]["waiting"], 1)
+        self.assertFalse(incoming["tasks"][0]["pending_acceptance"])
+        self.assertEqual(self.call("a", "focus")["tasks"], [])
+        self.assertEqual(self.call("b", "show", "--mine")["tasks"][0]["id"], tid)
+        self.assertEqual(self.call("a", "report", p)["totals"]["accepted"], 0)
         self.call("a", "accept", tid, fail=True)
         self.call("a", "change", tid, "--priority", "P0", "--note", "urgent")
         self.call("b", "accept", tid, "--assignment", tid, "--note", "接手")
         self.call("b2", "accept", tid, fail=True)
         receipt = self.call("a", "inbox", "--project", p)[0]
         self.assertEqual(receipt["accepts"], tid)
-        self.assertEqual(self.call("a", "focus")["counts"]["waiting"], 0)
+        self.assertNotIn("waiting", self.call("a", "focus")["counts"])
         totals = self.call("a", "report", p)["totals"]
         self.assertEqual((totals["accepted"], totals["notes"]), (1, 0))
         self.call("a", "change", tid, "--owner", "a@team.test", "--note", "接回")

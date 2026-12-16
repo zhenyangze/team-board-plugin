@@ -310,6 +310,10 @@ def validate_card(path, e):
         "任务路径错误",
     )
     e.update(planning.fields(e))
+    # Normalize old projections on read without creating a commit or a receipt.
+    e["pending_acceptance"] = False
+    if e.get("handoff"):
+        e["handoff"].setdefault("effective_at", e["handoff"].get("at", ""))
     for h in e["heads"]:
         h.update(planning.fields(h, e))
     return e
@@ -1017,7 +1021,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     "严格模式下只能分配给已列名的可写项目成员",
                 )
                 if event["owner"] != me and event["stage"] != project["stages"][-1]:
-                    event["request_acceptance"] = True
+                    event["assigned"] = True
             if task and task["conflict"] and kind == "change":
                 for k in planning.DEFAULTS:
                     if any(h[k] != task[k] for h in task["heads"]) and k not in fields:

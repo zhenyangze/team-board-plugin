@@ -194,7 +194,8 @@ def check(root, browser):
         loc("#fields [name=owner]").fill("mei@example.org")
         loc("#newEmail").click()
         save()
-        assert current()["handoff"]["accepted_at"] == ""
+        assert current()["owner"] == "mei@example.org"
+        assert not current()["pending_acceptance"]
         peer = {**env, "GIT_TEAM_BOARD_HOME": str(root / "peer")}
         subprocess.check_output(
             [
@@ -211,11 +212,10 @@ def check(root, browser):
         )
     with board(browser, peer) as page:
         page.locator(f'.card[data-id="{tid}"]').click()
-        page.locator("#actions [data-op=accept]").click()
-        page.locator("#editor").wait_for(state="hidden")
-        assert current()["handoff"]["accepted_at"]
+        page.locator(".taskMeta").wait_for()
+        assert not page.locator("[data-op=accept]").count()
+        assert "待接手" not in page.locator("#editor").inner_text()
         # A teammate edits the date while the recipient is typing a progress update.
-        page.locator(f'.card[data-id="{tid}"]').click()
         page.locator("#actions > .primary[data-id=progress]").click()
         draft = page.locator("#fields [name=note]")
         draft.fill("尚未提交的进度")
@@ -236,7 +236,7 @@ def check(root, browser):
         assert "调整验收时间" in page.locator("#fields").inner_text()
         assert not page.locator("#discussionError").inner_text()
         print(
-            "Claim, start, isolated field edits, pinned files, draft, mobile, review, return, reopen, transfer, acceptance and stale edit protection passed"
+            "Claim, start, isolated field edits, pinned files, draft, mobile, review, return, reopen, direct transfer and stale edit protection passed"
         )
 
 

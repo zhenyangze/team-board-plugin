@@ -118,7 +118,7 @@ def check(tmp):
                 page.locator("body:not([aria-busy])").wait_for()
 
             click("[data-op=view][data-id=focus]")
-            assert page.locator(".focusItem").count() == 6
+            assert page.locator(".focusItem").count() == 5
             if os.getenv("SCREENSHOTS"):
                 page.locator("#status").filter(has_text="已同步").wait_for()
                 page.screenshot(
@@ -143,9 +143,13 @@ def check(tmp):
             page.once("dialog", lambda d: d.accept())
             click("#editor [data-op=close]")
             click(".focusItem")
-            click("[data-op=accept]")
+            assert not page.locator("[data-op=accept]").count()
+            assert "待接手" not in page.locator("#editor").inner_text()
+            click("#actions [data-id=start]")
+            click("#actions .primary")
             assert not page.locator(".focusItem").count()
-            assert run(peer, "inbox", "--project", p)[0]["accepts"] == assigned
+            assert not run(peer, "inbox", "--project", p)[0].get("accepts")
+            assert run(peer, "context", assigned)["task"]["stage"] == "进行中"
             click("[data-op=view][data-id=inbox]")
             page.locator("#mailProject").select_option(p)
             page.locator("#mailSearch").fill("发布清单")
@@ -175,11 +179,11 @@ def check(tmp):
             page.locator("#language").select_option("en")
             page.locator("body:not([aria-busy])").wait_for()
             click("[data-op=view][data-id=focus]")
-            assert "Awaiting me" in page.locator("#page").inner_text()
+            assert "Ready to start" in page.locator("#page").inner_text()
             assert not errors, errors
             browser.close()
             print(
-                "Focus, acceptance, scoped read, archive links, draft and language passed"
+                "Focus, direct assignment, scoped read, archive links, draft and language passed"
             )
     finally:
         proc.terminate()

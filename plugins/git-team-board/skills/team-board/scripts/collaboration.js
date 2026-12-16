@@ -9,12 +9,11 @@ function resetCollaboration() {
 }
 const reasons = {
   conflict: "并发冲突",
-  incoming: "等我接手",
+  incoming: "待开始",
   overdue: "已逾期",
   today: "今天到期",
   blocked: "受阻",
   soon: "未来三天到期",
-  waiting: "等对方接手",
 };
 function projectFilter(id, selected) {
   return `<select id="${id}" aria-label="${t("按项目筛选")}">${opt("", t("全部项目"), selected) + data.projects.map((p) => opt(p.id, p.name, selected)).join("")}</select>`;
@@ -41,18 +40,11 @@ function focusView(append = false) {
     .slice(append ? limit - 30 : 0, limit)
     .map((e) => {
       const p = projects.get(e.project);
-      const h = e.handoff;
-      const waiting = e.focus.includes("waiting");
       const relation = e.blocked_by
         .map((i) => tasks.get(i)?.title || taskName(e, i))
         .join(" · ");
-      const context =
-        e.pending_acceptance && h.summary ? h.summary : e.latest.note;
-      const contact = waiting
-        ? t("交给") + " " + e.owner
-        : e.focus.includes("incoming")
-          ? t("来自") + " " + h.by
-          : stageLabel(p, e.stage);
+      const context = e.latest.note;
+      const contact = stageLabel(p, e.stage);
       return btn(
         "task",
         `
@@ -79,7 +71,7 @@ function focusView(append = false) {
   }
   $("#page").innerHTML =
     `<div class="between"><h1>${t("工作台")}</h1>${projectFilter("focusProject", focusProject)}</div>
-    <p class="summary">${esc(data.today)} · ${t("仅显示需要你跟进的事项，含你转出的待确认任务。")}</p>
+    <p class="summary">${esc(data.today)} · ${t("显示分配给你的待办、临期、受阻和冲突任务。")}</p>
     <div class="focusFilters row">${group("", "全部", list.length)}${keys.map((k) => group(k, reasons[k], list.filter((e) => e.focus.includes(k)).length)).join("")}</div>
     <section class="focusList">${entries || '<div class="empty"><h3>' + t("当前没有待跟进事项") + "</h3><p>" + t("可前往我的任务查看全部进度。") + "</p>" + btn("view", t("我的任务"), "mine") + "</div>"}</section>
     ${visible.length > limit ? btn("more", t("加载更多")) : ""}`;
@@ -298,8 +290,8 @@ function drawLetters(more, extra = null) {
             )
           : e.accepts
             ? t("已确认接手")
-            : e.request_acceptance
-              ? t("交接请求")
+            : e.assigned || e.request_acceptance
+              ? t("任务分配")
               : e.stage
                 ? stageLabel(p, e.stage)
                 : t("追加上下文");

@@ -1030,8 +1030,7 @@ th {
   font-size: 22px;
   color: var(--muted);
 }
-.reason,
-.pendingTag {
+.reason {
   display: inline-block;
   color: var(--green);
   background: #29976e1c;

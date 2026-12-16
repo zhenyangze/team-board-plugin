@@ -37,8 +37,6 @@ function taskControls(card, p) {
   const { active: working, review } = workspace.workflow;
   if (!card.owner && !card.completed && canAssign(p, data.me))
     primary = taskButton("take", "认领任务", "primary");
-  else if (card.pending_acceptance && mine(card))
-    primary = btn("accept", t("确认接手"), card.id, "primary");
   else if (active) {
     if (card.completed) primary = taskButton("reopen", "重新打开", "primary");
     else if (review && card.stage === review)
@@ -97,10 +95,6 @@ function attention(card, p) {
   if (card.conflict)
     return `<div class="detailAlert">${t("多人同时修改，请核对后确认阶段和负责人。")}${card.heads.map((h) => `<p>${esc(h.author)} → ${esc(stageLabel(p, h.stage))} · ${esc(h.owner || t("待认领"))} · ${esc(describePlan(h))}</p>`).join("")}</div>`;
   const alerts = [];
-  if (card.pending_acceptance) {
-    const h = card.handoff;
-    alerts.push(t("待接手") + " · " + esc(h.by) + " → " + esc(card.owner));
-  }
   if (card.blocked)
     alerts.push(
       card.relation_issue

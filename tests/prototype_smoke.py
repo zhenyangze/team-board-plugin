@@ -320,15 +320,6 @@ def check(tmp, browser, mode):
         approved = run("研发", "context", tid)
         assert approved["task"]["baseline"] == approved["task"]["adopted"] == head
         head = approved["task"]["heads"][0]["id"]
-    run(
-        "研发",
-        "accept",
-        tid,
-        "--assignment",
-        ctx["task"]["handoff"]["id"],
-        "--note",
-        "确认接手 V6",
-    )
     current = run("研发", "context", tid)
     assert current["task"]["heads"][0]["id"] == head
     started = run(
@@ -346,7 +337,8 @@ def check(tmp, browser, mode):
     assert started["synced"]
     result = run("产品", "context", tid, "--verify-files")
     assert result["task"]["stage"] == "开发" and result["task"]["owner"] == DEV
-    assert result["task"]["handoff"]["accepted_at"]
+    assert not result["task"]["pending_acceptance"]
+    assert not any(e.get("accepts") for e in result["history"])
     assert set(result["verified_files"]) == originals.keys()
     if mode == "web":
         new = []
@@ -476,7 +468,7 @@ def check(tmp, browser, mode):
                 )
         print("Folder paths, English and narrow dark mode passed")
     print(
-        "Stale start blocked, V6 accepted, engineering started and visible to product."
+        "Stale start blocked, V6 assigned, engineering started and visible to product."
     )
 
 

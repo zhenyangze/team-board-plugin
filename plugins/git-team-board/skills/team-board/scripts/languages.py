@@ -90,7 +90,7 @@ COMMANDS = {
     "withdraw": "撤回评论",
     "react": "表情回应",
     "focus": "查看个人工作台",
-    "accept": "确认接手",
+    "accept": "发送交接回执（可选）",
     "claim": "认领任务",
     "report": "项目报表",
     "configure": "仓库设置",

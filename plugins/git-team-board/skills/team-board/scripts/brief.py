@@ -41,12 +41,6 @@ def prompt(ctx: dict, lang: str) -> str:
             ("已完成", card["completed"] and card["stage"] != "已完成"),
             ("冲突", card["conflict"]),
             ("受阻", card["blocked"]),
-            (
-                "待接手",
-                not (card["archived"] or card["completed"] or card["conflict"])
-                and card.get("handoff")
-                and not card["handoff"]["accepted_at"],
-            ),
             ("只读", project["role"] == "viewer"),
         ]
         if active

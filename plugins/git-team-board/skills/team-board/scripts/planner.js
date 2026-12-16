@@ -167,7 +167,6 @@ function taskFlags(card) {
         : "";
   return `${versionHint ? '<b class="warn">' + versionHint + "</b>" : ""}
     ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
-    ${card.pending_acceptance ? '<b class="pendingTag">' + t("待接手") + "</b>" : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
     ${card.children.length ? t("子任务") + " " + card.children_done + "/" + card.children.length : ""}
     ${card.resources.length ? t("资料") + " " + card.resources.length : ""}`.trim();
@@ -351,7 +350,7 @@ const metrics = {
   notes: "追加记录",
   comments: "评论",
   handoffs: "转交",
-  accepted: "确认接手",
+  accepted: "手动回执",
   finished: "完成任务",
   active_days: "活跃天数",
 };
@@ -399,7 +398,7 @@ async function reportView(p) {
         "notes",
         "comments",
         "handoffs",
-        "accepted",
+        ...(totals.accepted ? ["accepted"] : []),
         "finished",
         "active_days",
       ]) +
