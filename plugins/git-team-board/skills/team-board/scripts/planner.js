@@ -297,7 +297,7 @@ function createTask(p, parent = "") {
       (parent
         ? "<small>" + t("父任务") + " · " + esc(task(parent).title) + "</small>"
         : "") +
-      input(t("任务标题"), "title", "", "required maxlength=120") +
+      input(t("任务标题"), "title", "", "required") +
       owner() +
       planForm(card) +
       note(t("背景与验收标准"), false) +

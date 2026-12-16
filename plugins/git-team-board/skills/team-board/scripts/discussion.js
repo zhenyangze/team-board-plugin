@@ -24,14 +24,56 @@ const actionButton = (action, label, id = "", cls = "") =>
   `<button type="button" data-disc="${action}" data-key="${esc(id)}" class="${cls}">${esc(label)}</button>`;
 
 // Render only a small, inert Markdown subset. No HTML, external embeds or URLs.
+function highlightCode(raw, language) {
+  if (!/^(js|javascript|ts|typescript|jsx|tsx|json|py|python)$/i.test(language))
+    return esc(raw);
+  const tokens =
+    /\/\/[^\n]*|#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\b(?:async|await|class|const|def|else|export|false|False|for|from|function|if|import|in|let|new|None|null|return|throw|true|True|try|var|while|yield|\d+)\b/g;
+  let html = "",
+    last = 0,
+    n = 0;
+  for (const match of raw.matchAll(tokens)) {
+    if (++n > 3500) return esc(raw);
+    const token = match[0];
+    const type = /^[#\/]/.test(token)
+      ? "comment"
+      : /^["']/.test(token)
+        ? "string"
+        : "keyword";
+    html +=
+      esc(raw.slice(last, match.index)) +
+      `<span class="syntax-${type}">${esc(token)}</span>`;
+    last = match.index + token.length;
+  }
+  return html + esc(raw.slice(last));
+}
+function snippet(raw, language) {
+  return `<div class="snippet"><div><small>${esc(language || t("纯文本"))}</small><button type="button" class="plain copySnippet">${t("复制代码")}</button></div><pre tabindex="0"><code>${highlightCode(raw, language)}</code></pre></div>`;
+}
+dialog.addEventListener("click", async (e) => {
+  const button = e.target.closest(".copySnippet");
+  if (!button) return;
+  const text = button.closest(".snippet").querySelector("code").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = t("已复制");
+    setTimeout(() => (button.textContent = t("复制代码")), 1600);
+  } catch {
+    manualCopy(text);
+  }
+});
 function markdown(text) {
-  let code = false;
-  const lines = text.split("\n").map((line) => {
-    if (line.startsWith("```")) {
-      code = !code;
-      return code ? "<pre>" : "</pre>";
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const body = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^ {0,3}```\s*([\w.+#-]{0,32})(?:\s.*)?$/);
+    if (fence) {
+      const start = ++i;
+      while (i < lines.length && !/^ {0,3}```\s*$/.test(lines[i])) i++;
+      body.push(snippet(lines.slice(start, i).join("\n"), fence[1]));
+      continue;
     }
-    if (code) return esc(line);
     const inline = esc(line).replace(
       /`([^`\n]+)`|\*\*([^*\n]+)\*\*|(^|\s)(@[\w.+-]+@[\w.-]+)/g,
       (_, literal, strong, space, email) =>
@@ -41,12 +83,14 @@ function markdown(text) {
             ? `<strong>${strong}</strong>`
             : `${space}<mark>${email}</mark>`,
     );
-    return inline
-      .replace(/^#{1,4} (.+)$/, "<strong>$1</strong>")
-      .replace(/^[-*] /, "• ")
-      .replace(/^&gt; (.+)$/, "<q>$1</q>");
-  });
-  return `<div class="richText">${lines.join("\n")}${code ? "</pre>" : ""}</div>`;
+    body.push(
+      inline
+        .replace(/^#{1,4} (.+)$/, "<strong>$1</strong>")
+        .replace(/^[-*] /, "• ")
+        .replace(/^&gt; (.+)$/, "<q>$1</q>"),
+    );
+  }
+  return `<div class="richText">${body.join("\n")}</div>`;
 }
 
 async function openComment(id) {
@@ -113,7 +157,7 @@ function openWorkspace(card, { history, comments, batches, workflow }) {
   <div id="discussionError" role="status"></div>
   <div id="composer" hidden>
     <div id="replyContext"></div>
-    <textarea id="commentText" aria-label="${t("评论")}" maxlength="30000" placeholder="${t("写评论，支持 Markdown 和 @邮箱")}"></textarea>
+    <textarea id="commentText" aria-label="${t("评论")}" placeholder="${t("写评论，支持 Markdown 和 @邮箱")}"></textarea>
     <div class="composeTools">
       <select id="mention" aria-label="${t("提及成员")}"></select>
       <label id="attach">${t("附件")}<input id="commentFile" type="file"></label>
@@ -146,8 +190,10 @@ function openWorkspace(card, { history, comments, batches, workflow }) {
       "end",
     );
     e.target.value = "";
+    el.dispatchEvent(new Event("input"));
     el.focus();
   };
+  watchText($("#commentText"));
   $("#commentText").onkeydown = (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
@@ -209,6 +255,7 @@ function clearComposer() {
     "commentFile",
   ])
     $("#" + key).value = "";
+  $("#commentText").dispatchEvent(new Event("input"));
   $("#fileName").textContent = "";
   editContext();
 }
@@ -453,10 +500,11 @@ function drawActivity(mode) {
 async function sendComment() {
   const w = workspace;
   if (busy || !w?.canWrite || w.reading) return;
-  const text = $("#commentText").value.trim(),
+  if (!validateTextFields($("#composer"))) return;
+  const text = $("#commentText").value,
     file = $("#commentFile").files[0],
     rid = $("#commentResource").value;
-  if (!text) {
+  if (!text.trim()) {
     $("#discussionError").textContent = t("请输入评论");
     $("#commentText").focus();
     return;
@@ -536,6 +584,7 @@ space.onclick = (e) => {
     if (disc === "edit") {
       w.edit = c;
       $("#commentText").value = c.text;
+      $("#commentText").dispatchEvent(new Event("input"));
     } else w.reply = c;
     editContext();
     return $("#commentText").focus();

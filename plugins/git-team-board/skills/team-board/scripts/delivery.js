@@ -33,14 +33,19 @@ function deliveryForm() {
     ${Object.entries(evidenceLabels)
       .map(
         ([key, label]) =>
-          `<label>${ui(label)}<textarea data-evidence="${key}" maxlength="30000" rows="2"></textarea></label>`,
+          `<label>${ui(label)}<textarea data-evidence="${key}" rows="2"></textarea></label>`,
       )
       .join("")}
     <label>${ui("代码提交编号")}<input id="deliveryCommits" placeholder="abc1234, def5678" autocomplete="off"></label>
   </details></div>`;
 }
 function selectedFiles() {
-  return [...$("#deliveryFiles").files, ...$("#deliveryFolder").files];
+  const text = $("#deliveryPanel").textFile;
+  return [
+    ...$("#deliveryFiles").files,
+    ...$("#deliveryFolder").files,
+    ...(text ? [text] : []),
+  ];
 }
 function initDelivery() {
   const panel = $("#deliveryPanel");
@@ -63,8 +68,7 @@ function initDelivery() {
 function draftDelivery() {
   const delivery = {};
   for (const field of document.querySelectorAll("[data-evidence]")) {
-    if (field.value.trim())
-      delivery[field.dataset.evidence] = field.value.trim();
+    if (field.value.trim()) delivery[field.dataset.evidence] = field.value;
   }
   const commits = ($("#deliveryCommits")?.value || "")
     .split(/[,，\s]+/)

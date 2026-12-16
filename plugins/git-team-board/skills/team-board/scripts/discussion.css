@@ -523,3 +523,99 @@
   padding-inline: 0;
   color: var(--muted);
 }
+
+.textTools:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0;
+}
+.textTools .outline {
+  margin: 0;
+}
+.textTools small:empty {
+  display: none;
+}
+.textTools .textCount {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.textTools button.plain,
+.snippet button.plain {
+  font-size: 13px;
+  padding: 3px;
+  color: var(--green);
+}
+.invalidText small {
+  color: #b13427;
+}
+#fields textarea,
+#commentText {
+  tab-size: 4;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+#fields textarea {
+  max-height: 36dvh;
+}
+.richText {
+  min-width: 0;
+  max-height: min(44dvh, 440px);
+  overflow: auto;
+  tab-size: 4;
+}
+.snippet {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--tint);
+  white-space: normal;
+}
+.snippet > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 10px;
+  color: var(--muted);
+  gap: 8px;
+}
+.snippet button {
+  flex-shrink: 0;
+}
+.richText .snippet pre {
+  max-height: min(31dvh, 300px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  color: inherit;
+}
+.richText .snippet code {
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  background: none;
+}
+.syntax-comment {
+  color: var(--muted);
+}
+.syntax-keyword {
+  color: #6d3ea7;
+}
+.syntax-string {
+  color: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  .invalidText small {
+    color: #ffa89c;
+  }
+  .syntax-keyword {
+    color: #d4b5ff;
+  }
+}

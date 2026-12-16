@@ -117,7 +117,14 @@ function attention(card, p) {
 
 function taskExcerpt(text) {
   if (text.length <= 260 && text.split("\n").length <= 5) return markdown(text);
-  const first = text.split("\n").slice(0, 4).join("\n").slice(0, 240);
+  const first = Array.from(
+    text
+      .replace(/^ {0,3}```[^\n]*\n/gm, "")
+      .split("\n", 4)
+      .join("\n"),
+  )
+    .slice(0, 240)
+    .join("");
   return `<details class="longNote"><summary><span>${esc(first)}…</span><b>${t("展开全文")}</b><b>${t("收起全文")}</b></summary>${markdown(text)}</details>`;
 }
 

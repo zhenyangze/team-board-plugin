@@ -105,15 +105,20 @@ function enhanceEditor(kind) {
       btn("outline", t("插入交接提纲"), "", "plain outline"),
     );
   }
+  for (const field of document.querySelectorAll(
+    "#fields input[name=title], #fields textarea[name=note], #fields textarea[data-evidence]",
+  ))
+    watchText(field);
 }
 function insertOutline() {
   const field = $("#editor textarea[name=note]");
   const outline = ["完成情况", "验证结果", "相关资料", "待解决问题", "下一步"]
     .map((key) => t(key) + "  ")
     .join("\n");
-  if (field.value.length + outline.length + 2 > field.maxLength) return;
+  if (field.readOnly) return;
   const start = field.value.length + (field.value ? 2 : 0);
   field.value += (field.value ? "\n\n" : "") + outline;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
   field.focus();
   field.setSelectionRange(
     start + outline.indexOf("\n"),
@@ -307,4 +312,177 @@ function drawLetters(more, extra = null) {
     (more ? btn("more", t("加载更多")) : "");
   if (extra) $("#letters [data-op=more]").outerHTML = html;
   else $("#letters").innerHTML = html;
+}
+
+// Match Python len() rather than HTML maxlength, which counts UTF-16 units
+// and silently drops the tail of a paste. Keep each draft local to its field.
+function watchText(field) {
+  const title = field.name === "title";
+  const limit = title ? 120 : 30000;
+  const panel = field.name === "note" && $("#deliveryPanel");
+  const bar = document.createElement("div");
+  bar.className = "textTools";
+  bar.innerHTML = `<small role="status"></small><button type="button" class="plain undoPaste">${t("撤销粘贴")}</button><button type="button" class="plain convertText"></button><small class="textCount"></small>`;
+  (field.closest("label") || field).after(bar);
+  if (
+    field.name === "note" &&
+    bar.nextElementSibling?.classList.contains("outline")
+  )
+    bar.prepend(bar.nextElementSibling);
+  const message = bar.querySelector("[role=status]"),
+    count = bar.lastElementChild,
+    undo = bar.querySelector(".undoPaste"),
+    convert = bar.querySelector(".convertText");
+  let paste = null,
+    staged = null;
+  function refresh() {
+    const text = field.value;
+    const n = Array.from(text).length;
+    const over = n > limit;
+    count.textContent = `${n} / ${limit}`;
+    count.hidden = n < limit * 0.8 && (title || field.name !== "note");
+    undo.hidden = !paste;
+    const outline = bar.querySelector(".outline");
+    if (outline) outline.hidden = !!paste || over;
+    convert.hidden =
+      !panel ||
+      !(
+        staged ||
+        paste?.pending ||
+        n >= 1000 ||
+        text.includes("```") ||
+        text.split("\n", 7).length > 6
+      );
+    convert.textContent = t(staged ? "撤销转换" : "转为附件");
+    field.setAttribute("aria-invalid", String(over || !!paste?.pending));
+    bar.classList.toggle("invalidText", over || !!paste?.pending);
+    message.textContent = paste?.pending
+      ? t("暂存的长文本，请转为附件或撤销粘贴")
+      : over
+        ? t(
+            panel && !staged
+              ? "超出字数限制，请缩短正文或转为附件"
+              : "超出字数限制，请缩短内容",
+          )
+        : "";
+    bar.hidden =
+      count.hidden && undo.hidden && convert.hidden && !message.textContent;
+  }
+  function changed() {
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  field.addEventListener("input", () => {
+    paste = null;
+    refresh();
+  });
+  if (!title)
+    field.addEventListener("paste", (event) => {
+      const raw = event.clipboardData?.getData("text/plain");
+      if (
+        !raw ||
+        field.readOnly ||
+        (raw.length < 1000 && raw.split("\n", 101).length < 101)
+      )
+        return;
+      event.preventDefault();
+      // Skip the browser's line-by-line rich editing path. Very large pastes
+      // stay outside the textarea until the user explicitly chooses attachment.
+      const previous = field.value;
+      const pending =
+        raw.length +
+          previous.length -
+          (field.selectionEnd - field.selectionStart) >
+        120000;
+      if (
+        pending &&
+        (!panel || staged || new Blob([raw]).size > 20 * 1024 * 1024)
+      ) {
+        bar.hidden = false;
+        message.textContent = t(
+          new Blob([raw]).size > 20 * 1024 * 1024
+            ? "单文件上限为 20 MiB"
+            : "超出字数限制，请缩短内容",
+        );
+        return;
+      }
+      const start = field.selectionStart,
+        end = field.selectionEnd;
+      if (pending) field.readOnly = true;
+      else field.setRangeText(raw, start, end, "end");
+      changed();
+      paste = { previous, start, end, raw, pending };
+      refresh();
+    });
+  undo.onclick = () => {
+    const { previous, start, end } = paste;
+    field.readOnly = false;
+    field.value = previous;
+    field.focus();
+    field.setSelectionRange(start, end);
+    changed();
+  };
+  convert.onclick = () => {
+    if (staged) {
+      const restore = staged;
+      const same = field.value === restore.remaining;
+      panel.textFile = null;
+      staged = null;
+      if (restore.pending) {
+        // Do not discard edits made to the summary after conversion.
+        if (same) field.value = restore.previous;
+        field.readOnly = true;
+        changed();
+        paste = {
+          ...restore,
+          previous: field.value,
+          start: same ? restore.start : field.value.length,
+          end: same ? restore.end : field.value.length,
+        };
+        refresh();
+      } else {
+        field.value = same
+          ? restore.original
+          : field.value + (field.value ? "\n" : "") + restore.raw;
+        changed();
+        if (same && restore.previous !== undefined) {
+          paste = restore;
+          refresh();
+        }
+      }
+    } else {
+      const original = field.value;
+      const raw = paste?.raw || original;
+      const other = paste
+        ? paste.previous.slice(0, paste.start) + paste.previous.slice(paste.end)
+        : "";
+      let name = "task-description.txt",
+        i = 1;
+      const names = new Set(selectedFiles().map((file) => file.name));
+      while (names.has(name)) name = `task-description-${++i}.txt`;
+      panel.textFile = new File([raw], name, { type: "text/plain" });
+      const placeholder = t("详见附件") + " · " + name;
+      staged = {
+        ...paste,
+        raw,
+        original,
+        remaining: other.trim() ? other : placeholder,
+      };
+      field.readOnly = false;
+      field.value = staged.remaining;
+      changed();
+    }
+    panel.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  refresh();
+}
+function validateTextFields(container) {
+  const invalid = container.querySelector(
+    'textarea[aria-invalid="true"], input[name=title][aria-invalid="true"]',
+  );
+  if (!invalid) return true;
+  const fold = invalid.closest("details");
+  if (fold) fold.open = true;
+  invalid.focus();
+  invalid.scrollIntoView({ block: "center" });
+  return false;
 }

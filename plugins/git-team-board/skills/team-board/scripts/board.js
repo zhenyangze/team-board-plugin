@@ -512,6 +512,21 @@ function copyButton(id, detail = false) {
 }
 
 let copying = false;
+function manualCopy(text) {
+  const box = $("#copyDialog");
+  $("#copyInfo").textContent = ui("无法自动复制，请手动复制选中的内容");
+  const input = box.querySelector("textarea"),
+    close = box.querySelector("button");
+  input.value = text;
+  close.textContent = ui("关闭");
+  close.onclick = () => box.close();
+  box.onclose = () => {
+    input.value = "";
+  };
+  box.showModal();
+  input.focus();
+  input.select();
+}
 async function copyContext(id, button) {
   if (copying) return;
   copying = true;
@@ -546,19 +561,7 @@ async function copyContext(id, button) {
       }
     } catch {
       const text = await source;
-      const box = $("#copyDialog");
-      $("#copyInfo").textContent = ui("无法自动复制，请手动复制选中的内容");
-      const input = box.querySelector("textarea"),
-        close = box.querySelector("button");
-      input.value = text;
-      close.textContent = ui("关闭");
-      close.onclick = () => box.close();
-      box.onclose = () => {
-        input.value = "";
-      };
-      box.showModal();
-      input.focus();
-      input.select();
+      manualCopy(text);
       return;
     }
     if (!dialog.open) toast(ui("上下文已复制，可粘贴给 Agent"));
@@ -773,6 +776,7 @@ function modal(title, fields, kind, label, extra = "") {
   enhanceEditor(kind);
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
+  $("#fields").scrollTop = 0;
 }
 async function pluginUpdate(panel, mode = "status") {
   const status = panel.querySelector("small");
@@ -865,7 +869,7 @@ function configure() {
   });
 }
 const note = (label, required = true) =>
-  `<label>${label}<textarea name="note" maxlength="30000" ${required ? "required" : ""} placeholder="${ui("记录结果、关键决定、代码或文档位置、验证情况和下一步")}"></textarea></label>`;
+  `<label>${label}<textarea name="note" ${required ? "required" : ""} placeholder="${ui("记录结果、关键决定、代码或文档位置、验证情况和下一步")}"></textarea></label>`;
 const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
 $("form").onsubmit = (e) => {
   e.preventDefault();
@@ -883,6 +887,7 @@ $("form").onsubmit = (e) => {
     mobileTab(true);
     return;
   }
+  if (!validateTextFields($("#fields"))) return;
   if (fields.stages) fields.stages = fields.stages.split(/[,，]/);
   if ("notify" in fields)
     fields.notify = fields.notify.split(/[,，\s]+/).filter(Boolean);
