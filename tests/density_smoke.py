@@ -118,6 +118,29 @@ def measure(page, label):
     return sum(stats)
 
 
+def check_shared_header(page):
+    project = page.locator("#projectList [data-op=view]").first.get_attribute("data-id")
+
+    def measure_header():
+        return page.evaluate("""() => {
+            const rect = (s) => {
+              const {x,y,width,height}=document.querySelector(s).getBoundingClientRect();
+              return [x,y,width,height];
+            };
+            const content=getComputedStyle(document.querySelector("#page"));
+            return [rect("main > header"),rect("#branch"),content.paddingTop,content.paddingLeft];
+        }""")
+
+    expected = measure_header()
+    for view in ("focus", "mine", "inbox", "archive", project):
+        if view == project and not page.locator("#projectList").is_visible():
+            page.locator("#toggleProjects").click()
+        page.locator(f'#nav [data-op=view][data-id="{view}"]').click()
+        page.locator("body:not([aria-busy])").wait_for()
+        actual = measure_header()
+        assert actual == expected, (view, page.viewport_size, expected, actual)
+
+
 def check_project_tabs(page):
     """Compare every button, including wrapped labels, after content loads."""
     tabs = page.locator("#page > .tabs")
@@ -176,6 +199,7 @@ def check(tmp):
             assert page.locator(".density .active").inner_text() == "紧凑"
             assert counts() == [30] * 4
             assert page.locator(".lane .count").all_inner_texts() == ["40"] * 4
+            check_shared_header(page)
             check_project_tabs(page)
             compact = measure(page, "compact")
             switch("standard")
@@ -222,6 +246,7 @@ def check(tmp):
             page.emulate_media(color_scheme="dark")
             measure(page, "compact-dark")
             page.set_viewport_size({"width": 390, "height": 844})
+            check_shared_header(page)
             check_project_tabs(page)
             assert measure(page, "mobile") >= 2
             page.locator(".lanes").evaluate("l=>l.scrollLeft=l.scrollWidth")

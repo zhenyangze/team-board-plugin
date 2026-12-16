@@ -150,7 +150,8 @@ footer .person {
   border-top: 1px solid var(--edge);
 }
 header {
-  padding: 18px 32px;
+  flex: none;
+  padding: 12px 22px;
   border-bottom: 1px solid var(--edge);
   flex-wrap: wrap;
   gap: 10px;
@@ -166,7 +167,16 @@ header button {
   overflow-wrap: anywhere;
 }
 #page {
-  padding: 32px;
+  padding: 14px 22px;
+}
+#page > .between:first-child h1 {
+  font-size: 23px;
+}
+#page > .between:first-child + .summary {
+  margin: 8px 0 12px;
+}
+#page > :is(.tools, .focusFilters) {
+  margin-bottom: 12px;
 }
 h1,
 h2,
@@ -485,7 +495,7 @@ textarea {
   }
   header,
   #page {
-    padding: 16px;
+    padding: 10px 12px;
   }
   .tools .row,
   .summary,
@@ -593,20 +603,6 @@ body[aria-busy] button {
 }
 #toast:empty {
   display: none;
-}
-/* Keep project navigation in the same place across all four views. */
-@media (min-width: 841px) {
-  main:has(#page > .tabs) > header {
-    padding: 12px 22px;
-  }
-  #page:has(> .tabs) {
-    padding: 14px 22px;
-  }
-}
-@media (max-width: 840px) {
-  #page:has(> .tabs) {
-    padding: 10px 12px;
-  }
 }
 .tabs {
   flex: none;
