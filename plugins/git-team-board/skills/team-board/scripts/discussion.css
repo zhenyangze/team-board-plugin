@@ -619,3 +619,124 @@
     color: #d4b5ff;
   }
 }
+
+.mdEditor {
+  container-type: inline-size;
+  --tint: color-mix(in srgb, var(--green) 5%, transparent);
+  --accent: var(--green);
+  margin-top: 5px;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.mdEditor:focus-within {
+  border-color: var(--green);
+}
+.mdTools {
+  background: var(--tint);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  gap: 2px;
+  border-bottom: 1px solid var(--edge);
+}
+#editor .mdTools button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+#editor .mdTools button:hover,
+#editor .mdTools button[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+  color: var(--green);
+}
+.mdTools svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#editor .mdTools .mdToggle {
+  color: var(--green);
+  margin-left: auto;
+  padding-inline: 6px;
+  font-size: 13px;
+}
+.mdTools [data-md="italic"] {
+  font:
+    italic 600 16px Georgia,
+    serif;
+}
+#fields .mdEditor textarea {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  display: block;
+  padding: 10px 12px;
+  outline: none;
+  font-weight: 400;
+}
+#taskBodyPreview {
+  border-top: 1px solid var(--edge);
+  padding: 8px 12px;
+  min-height: 45px;
+}
+.richText .mdTitle {
+  font-size: 1.08em;
+  line-height: 1.9;
+}
+.richText .mdH1 {
+  font-size: 1.35em;
+}
+.richText .mdH2 {
+  font-size: 1.2em;
+}
+.mdMarker {
+  color: var(--green);
+  font-weight: 600;
+}
+.mdQuote {
+  color: var(--muted);
+  border-left: 3px solid var(--green);
+  padding-left: 9px;
+}
+.mdTable {
+  overflow: auto;
+  white-space: normal;
+  max-width: 100%;
+  margin: 5px 0;
+}
+.mdTable table {
+  text-align: left;
+  font-size: inherit;
+}
+.mdTable :is(td, th) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 80px;
+  padding: 6px 9px;
+  border: 1px solid var(--edge);
+}
+@container (max-width: 362px) {
+  .mdTools {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(28px, 1fr)) minmax(72px, auto);
+    gap: 2px 4px;
+  }
+  #editor .mdTools .mdToggle {
+    margin-left: 0;
+    padding-inline: 3px;
+  }
+}

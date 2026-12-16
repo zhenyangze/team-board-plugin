@@ -73,6 +73,40 @@ def check(root, browser):
         description.fill("a" * 30001)
         save.click()
         assert description.get_attribute("aria-invalid") == "true"
+
+        # Formatting is reversible, uses the current selection and never evaluates HTML.
+        def format_text(action, text):
+            description.fill(text)
+            description.select_text()
+            loc(f'[data-md="{action}"]').click()
+            return description.input_value()
+
+        assert format_text("bold", "优惠券") == "**优惠券**"
+        loc('[data-md="bold"]').click()
+        assert description.input_value() == "优惠券"
+        assert format_text("italic", "说明") == "*说明*"
+        assert format_text("strike", "旧版") == "~~旧版~~"
+        assert format_text("list", "一\n二") == "- 一\n- 二"
+        assert format_text("quote", "产品确认") == "> 产品确认"
+        assert format_text("code", "x < y") == "```\nx < y\n```"
+        heading = format_text("heading", "验收标准")
+        items = format_text("check", "付款前展示优惠券\n金额不得为负数")
+        table = format_text("table", "使用满减券")
+        assert "| 验收项 |" in table
+        description.fill(heading + "\n" + items + "\n" + table)
+        loc(".mdToggle").click()
+        preview = loc("#taskBodyPreview")
+        assert preview.locator(".mdTitle").inner_text() == "验收标准"
+        assert preview.locator(".mdMarker").count() == 2
+        assert preview.locator("td").first.inner_text() == "使用满减券"
+        snap(page, "format-preview")
+        description.fill("**已修改** <task-test> *提示* ~~原价~~")
+        preview.locator("del").wait_for()
+        assert preview.locator("em").inner_text() == "提示"
+        assert preview.locator("strong").inner_text() == "已修改"
+        assert not loc("task-test").count()
+        loc(".mdToggle").click()
+        assert preview.is_hidden()
         description.fill(desc)
         loc("#fields [name=priority]").select_option("P1")
         snap(page, "edit")

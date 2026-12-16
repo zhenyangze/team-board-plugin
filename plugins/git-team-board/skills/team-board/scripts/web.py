@@ -27,6 +27,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/en.json": ("en.json", "application/json"),
         "/bundles.js": ("bundles.js", "text/javascript"),
         "/delivery.js": ("delivery.js", "text/javascript"),
+        "/markdown.js": ("markdown.js", "text/javascript"),
         "/discussion.js": ("discussion.js", "text/javascript"),
         "/task-detail.js": ("task-detail.js", "text/javascript"),
         "/task-detail.css": ("task-detail.css", "text/css"),

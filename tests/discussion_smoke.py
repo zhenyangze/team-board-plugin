@@ -84,6 +84,9 @@ def check(tmp):
             def click(selector):
                 page.locator(selector).click()
                 page.locator("body:not([aria-busy])").wait_for()
+                if selector == "[data-op=sync]":
+                    # The sync button has its own pending state, independent of form writes.
+                    page.locator("[data-op=sync]:enabled").wait_for()
 
             page.on("pageerror", lambda e: print(e))
             card = f'.card[data-id="{assigned}"]'

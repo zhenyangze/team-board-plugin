@@ -109,6 +109,11 @@ function enhanceEditor(kind) {
     "#fields input[name=title], #fields textarea[name=note], #fields textarea[name=description], #fields textarea[data-evidence]",
   ))
     watchText(field);
+  const body =
+    $("#fields textarea[name=description]") ||
+    (["create", "change", "note"].includes(kind) &&
+      $("#fields textarea[name=note]"));
+  if (body) setupFormatting(body);
 }
 function insertOutline() {
   const field = $("#editor textarea[name=note]");
