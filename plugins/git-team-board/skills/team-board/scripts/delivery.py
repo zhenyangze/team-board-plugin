@@ -207,27 +207,37 @@ def note_arguments(cmd, *aliases, required=False) -> None:
     )
 
 
+def read_text_input(source: str, lang: str) -> str:
+    if source == "-":
+        if sys.stdin.isatty():
+            print(
+                languages.translate("请输入正文，完成后在新行按 Ctrl+D", lang),
+                file=sys.stderr,
+            )
+        raw = sys.stdin.buffer.read(library.LIMIT + 1)
+    else:
+        raw = local_bytes(Path(source).expanduser(), library.LIMIT)
+    if len(raw) > library.LIMIT:
+        raise ValueError("单文件上限为 20 MiB")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("正文必须是 UTF-8 文本") from None
+    if not text.strip():
+        raise ValueError("正文文件或标准输入为空")
+    return text
+
+
 def read_note(args, lang: str) -> None:
     source = vars(args).pop("note_file", None)
     attach = getattr(args, "note_as_attachment", False)
+    description_source = vars(args).pop("description_file", None)
+    if source == "-" and description_source == "-":
+        raise ValueError("标准输入只能用于一个字段")
+    if description_source is not None:
+        args.description = read_text_input(description_source, lang)
     if source is not None:
-        if source == "-":
-            if sys.stdin.isatty():
-                print(
-                    languages.translate("请输入正文，完成后在新行按 Ctrl+D", lang),
-                    file=sys.stderr,
-                )
-            raw = sys.stdin.buffer.read(library.LIMIT + 1)
-        else:
-            raw = local_bytes(Path(source).expanduser(), library.LIMIT)
-        if len(raw) > library.LIMIT:
-            raise ValueError("单文件上限为 20 MiB")
-        try:
-            args.note = raw.decode("utf-8")
-        except UnicodeDecodeError:
-            raise ValueError("正文必须是 UTF-8 文本") from None
-        if not args.note.strip():
-            raise ValueError("正文文件或标准输入为空")
+        args.note = read_text_input(source, lang)
     if attach and not (args.note or "").strip():
         raise ValueError("请用 --note、--note-file 或 --note-stdin 提供附件正文")
     if args.note is None:
@@ -271,8 +281,14 @@ def arguments(commands) -> None:
         cmd.add_argument("--notify", action="append")
         cmd.add_argument("--expected", action="append", help="核对任务状态版本，可重复")
     cmd = commands.add_parser("context")
-    cmd.add_argument(
+    output = cmd.add_mutually_exclusive_group()
+    output.add_argument(
         "--description",
+        action="store_true",
+        help="仅输出任务当前描述原文，适合重定向到文件",
+    )
+    output.add_argument(
+        "--original-description",
         action="store_true",
         help="仅输出任务初始描述原文，适合重定向到文件",
     )
@@ -384,6 +400,20 @@ def upload_files(
     return uploads
 
 
+def task_text(records: dict, first: dict, head: dict) -> tuple[str, str]:
+    title = (
+        records[head["title_revision"]]["title"]
+        if head.get("title_revision")
+        else first["title"]
+    )
+    description = (
+        records[head["description_revision"]]["description"]
+        if head.get("description_revision")
+        else first["note"]
+    )
+    return title, description
+
+
 def context(view: dict, tid: str, detail: dict) -> dict:
     index = {t["id"]: t for t in [*view["archived_links"], *view["tasks"]]}
     task = index[tid]
@@ -423,7 +453,9 @@ def context(view: dict, tid: str, detail: dict) -> dict:
         project={
             k: project[k] for k in ("id", "name", "stages", "role", "assignment_mode")
         },
-        description=history[0]["note"],
+        description=task_text(
+            {e["id"]: e for e in history}, history[0], task["heads"][-1]
+        )[1],
         related=related,
         resources=resources,
         batches=bundles.batches(history, resources),

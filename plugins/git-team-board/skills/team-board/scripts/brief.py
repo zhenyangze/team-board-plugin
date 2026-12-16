@@ -130,7 +130,9 @@ def prompt(ctx: dict, lang: str) -> str:
                     "Latest upload is unapproved. Check the development version.",
                 )
             )
-    original = len(batches) > 1 or card.get("baseline")
+    original = (len(batches) > 1 or card.get("baseline")) and not card["heads"][-1].get(
+        "description_revision"
+    )
     field(
         say("初始描述", "Original description") if original else label("任务描述"),
         ctx["description"],

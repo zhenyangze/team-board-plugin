@@ -63,6 +63,13 @@ class BoardTest(unittest.TestCase):
         tid = json.loads(cli(*create, "--note-file", source))["id"]
         self.assertEqual(cli("context", tid, "--description"), raw)
         self.assertEqual(self.call("b", "context", tid)["description"].encode(), raw)
+        revision = json.loads(
+            cli("change", tid, "--description-stdin", data=b"  second\n")
+        )["id"]
+        self.assertEqual(cli("context", tid, "--description"), b"  second\n")
+        self.assertEqual(cli("context", tid, "--original-description"), raw)
+        self.assertIn(b"second", cli("context", tid, "--prompt"))
+        cli("change", tid, "--description-stdin", "--note-stdin", data=raw, fail=True)
         cli("comment", tid, "--note-stdin", data=raw)
         self.assertEqual(self.call("b", "comments", tid)[0]["text"].encode(), raw)
         huge = ("🐝" * 30000 + "tail").encode()
@@ -99,7 +106,7 @@ class BoardTest(unittest.TestCase):
                 "change",
                 tid,
                 "--expected",
-                tid,
+                revision,
                 "--note-file",
                 "-",
                 "--note-as-attachment",
@@ -108,6 +115,89 @@ class BoardTest(unittest.TestCase):
         )
         self.assertTrue(updated["synced"])
         self.assertEqual(len(updated["attachments"]), 1)
+
+    def test_edit_task_text_and_history(self):
+        tid = self.task
+        self.configure("c", "c@team.test")
+        self.call("c", "change", tid, "--title", "denied", fail=True)
+        text = "    <label> & description\r\n" + "🧩" * 24000 + "\n"
+        file = self.root / "input.md"
+        file.write_bytes(text.encode())
+        self.call("a", "change", tid, "--description", "x" * 30001, fail=True)
+        self.call("a", "change", tid, "--title", " ", fail=True)
+        update = self.call(
+            "a",
+            "change",
+            tid,
+            "--title",
+            "搜索 v2",
+            "--description-file",
+            file,
+            "--priority",
+            "P1",
+        )
+        self.assertTrue(update["synced"])
+        self.assertIn(
+            "任务状态已更新",
+            self.call(
+                "b", "--lang", "zh-CN", "change", tid, "--title", "stale", fail=True
+            ),
+        )
+        mail = self.call("b", "inbox")[0]
+        self.assertEqual(mail["id"], update["id"])
+        self.assertNotIn("description", mail)
+        self.assertEqual(mail["task_title"], "搜索 v2")
+        self.call("b", "change", tid, "--title", "搜索 v3")
+        self.call("b", "change", tid, "--due", "2027-12-11", "--note", "跟进")
+        ctx = self.call("a", "context", tid)
+        self.assertEqual(ctx["task"]["title"], "搜索 v3")
+        self.assertEqual(ctx["task"]["priority"], "P1")
+        self.assertEqual(ctx["description"], text)
+        self.assertNotIn("🧩", json.dumps(ctx["task"], ensure_ascii=False))
+        self.assertEqual(ctx["history"][0]["title"], "接入搜索")
+        self.assertEqual(ctx["history"][0]["note"], "验收搜索")
+        self.assertEqual(ctx["history"][1]["description"], text)
+        self.assertNotIn("description", ctx["history"][2])
+        self.call("a", "change", tid, "--clear-description")
+        self.assertEqual(self.call("b", "context", tid)["description"], "")
+        self.call("a", "role", self.project, "b@team.test", "viewer")
+        self.call("b", "change", tid, "--title", "denied", fail=True)
+        self.call("a", "role", self.project, "c@team.test", "admin")
+        self.call("c", "context", tid)
+        self.call("c", "change", tid, "--description", "管理员补充")
+        self.call("a", "context", tid)
+        self.call("a", "archive", tid, "--note", "归档")
+        self.call("a", "restore", tid, "--note", "恢复")
+        self.assertEqual(self.call("c", "context", tid)["description"], "管理员补充")
+
+    def test_offline_text_conflict_requires_explicit_merge(self):
+        tid = self.task
+        offline = self.remote.rename(self.root / "offline.git")
+        for who in ("a", "b"):
+            pending = self.call(who, "change", tid, "--description", who)
+            self.assertFalse(pending["synced"])
+        offline.rename(self.remote)
+        self.call("a", "sync")
+        self.call("b", "sync")
+        ctx = self.call("a", "context", tid)
+        self.assertTrue(ctx["task"]["conflict"])
+        self.assertEqual({e["description"] for e in ctx["history"][1:]}, {"a", "b"})
+        args = (
+            "change",
+            tid,
+            "--owner",
+            "b@team.test",
+            "--stage",
+            "计划",
+            "--note",
+            "合并",
+        )
+        self.call("a", *args, fail=True)
+        self.call("a", *args, "--description", "a+b")
+        ctx = self.call("b", "context", tid)
+        self.assertEqual(ctx["description"], "a+b")
+        self.assertFalse(ctx["task"]["conflict"])
+        self.assertEqual(len(ctx["history"][-1]["parents"]), 2)
 
     def test_incremental_file_versions_and_removal(self):
         folder = self.root / "demo"

@@ -116,6 +116,11 @@ def check(event: dict) -> None:
         )
     else:
         clean(event["note"], 30000, empty=event["kind"] == "create")
+        if event["kind"] == "change":
+            if "title" in event:
+                clean(event["title"])
+            if "description" in event:
+                note_text(event["description"], empty=True)
 
 
 def project_record(e: dict) -> dict:
@@ -136,6 +141,7 @@ def make_card(history: list, project: dict) -> dict:
         "任务缺少创建记录",
     )
     heads, states = {}, {}
+    records = {e["id"]: e for e in history}
     latest_batch = ""
     for e in history:
         check(e)
@@ -163,8 +169,24 @@ def make_card(history: list, project: dict) -> dict:
             owner=e["owner"],
             **bundles.fold(e, [states[k] for k in e.get("parents", [])]),
         )
+        # Keep only references in the board index. Unrelated changes inherit
+        # text from their own branch, even when offline edits are interleaved.
+        for key in ("title", "description"):
+            ref_key = key + "_revision"
+            if e["kind"] == "change" and key in e:
+                states[e["id"]][ref_key] = e["id"]
+            elif inherited and ref_key in inherited:
+                states[e["id"]][ref_key] = inherited[ref_key]
         heads[e["id"]].update(states[e["id"]])
-    conflict = len({planning.signature(h) for h in heads.values()}) > 1
+    conflict = (
+        len(
+            {
+                (planning.signature(h), *delivery.task_text(records, first, h))
+                for h in heads.values()
+            }
+        )
+        > 1
+    )
     current = list(heads.values())[-1]
     archived = ""
     if current["kind"] == "archive" and not conflict:
@@ -175,7 +197,7 @@ def make_card(history: list, project: dict) -> dict:
     posts = discussion.project(history)
     return dict(
         id=first["id"],
-        title=clean(first["title"]),
+        title=clean(delivery.task_text(records, first, current)[0]),
         project=project["id"],
         creator=first["by"],
         archived=archived,
@@ -233,8 +255,10 @@ def messages(read_git, paths, email):
             event = dict(event, note="", attachments=[])
         if not event.get("discussion") and bundles.attachments(event):
             event = dict(event, attachment_count=len(bundles.attachments(event)))
-        if event.get("delivery"):
-            event = {k: v for k, v in event.items() if k != "delivery"}
+        if event.get("delivery") or "description" in event:
+            event = {
+                k: v for k, v in event.items() if k not in ("delivery", "description")
+            }
         result.append(event)
     return sorted(result, key=order, reverse=True)
 
@@ -739,6 +763,32 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
         require(not any(p["name"] == name for p in view["projects"]), "同名项目已存在")
         event.update(name=name, stages=stages_of(fields.get("stages", list(STAGES))))
     else:
+        editing = operation == "change" and (
+            "title" in fields or "description" in fields
+        )
+        if editing:
+            require("expected" in fields, "编辑任务前请先读取任务并核对版本")
+            if "title" in fields:
+                event["title"] = clean(fields["title"])
+            if "description" in fields:
+                event["description"] = note_text(fields["description"], empty=True)
+                delivery.check_content(event["description"].encode())
+            if not fields.get("note"):
+                labels = [
+                    languages.translate(label, LANG)
+                    for key, label in (
+                        ("title", "任务标题"),
+                        ("description", "任务描述"),
+                    )
+                    if key in fields
+                ]
+                fields = dict(
+                    fields,
+                    note=languages.translate("更新任务", LANG)
+                    + " · "
+                    + " / ".join(labels),
+                    automatic_note=True,
+                )
         event["note"] = note_text(fields.get("note", ""), empty=kind == "create")
         # Keep automatic field summaries in the activity log without displacing handoffs.
         if (
@@ -834,7 +884,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     and fields.get("owner", "").lower() == me
                 )
                 require(
-                    responsible or claim,
+                    responsible or (claim and not editing),
                     "仅创建者和负责人可更新；未分配的任务可认领，其他成员可追加记录",
                 )
                 if "expected" in fields:
@@ -856,6 +906,36 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
             previous = history_for(head, task["id"])
+            if operation == "change" and (editing or task["conflict"]):
+                records = {e["id"]: e for e in previous}
+                versions = [
+                    delivery.task_text(records, previous[0], h) for h in task["heads"]
+                ]
+                for i, name in enumerate(("title", "description")):
+                    if len({v[i] for v in versions}) > 1:
+                        require(name in event, "请明确选择冲突后的标题和描述")
+                if (
+                    editing
+                    and not task["conflict"]
+                    and all(
+                        event.get(k, versions[0][i]) == versions[0][i]
+                        for i, k in enumerate(("title", "description"))
+                    )
+                ):
+                    require(
+                        any(
+                            k in fields
+                            for k in (
+                                *planning.DEFAULTS,
+                                "stage",
+                                "owner",
+                                "files",
+                                "delivery",
+                            )
+                        )
+                        or not fields.get("automatic_note"),
+                        "任务内容没有变化",
+                    )
             if operation in bundles.DECISIONS:
                 bundles.decide(operation, fields, task, project, me, previous, event)
 
@@ -1263,7 +1343,12 @@ def dispatch(kind: str, fields: dict) -> dict:
         and "expected" not in fields
         and (
             kind in (*delivery.WRITES, *bundles.REVISIONS)
-            or (kind == "change" and fields.get("files"))
+            or (
+                kind == "change"
+                and (
+                    fields.get("files") or "title" in fields or "description" in fields
+                )
+            )
         )
     ):
         cached = next(
@@ -1703,12 +1788,34 @@ def main() -> None:
                     )
         if name == "change":
             cmd.add_argument("--stage")
+            cmd.add_argument("--title", help="修改任务标题")
+            description = cmd.add_mutually_exclusive_group()
+            description.add_argument("--description", help="修改任务描述和验收标准")
+            description.add_argument(
+                "--description-file",
+                metavar="PATH",
+                help="从 UTF-8 文件读取任务描述，使用 - 从标准输入读取",
+            )
+            description.add_argument(
+                "--description-stdin",
+                dest="description_file",
+                action="store_const",
+                const="-",
+                help="从标准输入读取任务描述",
+            )
+            description.add_argument(
+                "--clear-description",
+                dest="description",
+                action="store_const",
+                const="",
+                help="清空任务描述，保留历史",
+            )
             cmd.add_argument(
                 "--expected", action="append", help="核对任务状态版本，可重复"
             )
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
-            delivery.note_arguments(cmd, required=name != "create")
+            delivery.note_arguments(cmd, required=name not in ("create", "change"))
             if name in ("create", "change"):
                 cmd.add_argument(
                     "--note-as-attachment",
@@ -1746,6 +1853,13 @@ def main() -> None:
     args = parser.parse_args()
     if hasattr(args, "note"):
         delivery.read_note(args, LANG)
+    if (
+        args.command == "change"
+        and args.note is None
+        and args.title is None
+        and args.description is None
+    ):
+        raise ValueError("请填写变更说明或修改任务标题、描述")
     if args.command == "update":
         result = updater.run(args.mode or "apply")
         if result.get("error"):
@@ -1820,12 +1934,16 @@ def main() -> None:
         require(not args.output or args.with_files, "指定下载目录时请使用 --with-files")
         head = ref(LOCAL)
         result, view = task_context(head, args.task)
-        if args.description:
+        if args.description or args.original_description:
             require(
                 not (args.prompt or args.with_files or args.verify_files),
                 "导出原始描述需单独执行",
             )
-            description = result["description"]
+            description = (
+                result["history"][0]["note"]
+                if args.original_description
+                else result["description"]
+            )
             if sys.stdout.isatty():
                 # Do not interpret terminal control sequences from shared notes.
                 description = re.sub(
