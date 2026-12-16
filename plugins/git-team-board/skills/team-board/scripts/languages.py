@@ -73,6 +73,7 @@ def translate(message: str, lang: str) -> str:
 
 
 COMMANDS = {
+    "alerts": "本机消息提醒",
     "update-file": "更新附件",
     "unlink-file": "移除附件关联",
     "bundle": "下载附件 ZIP",

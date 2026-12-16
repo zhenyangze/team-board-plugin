@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import alerts
 import brief
 import bundles
 import shutil
@@ -357,7 +358,9 @@ def overview(head: str, email: str, include_archive: bool, counts_only=False) ->
         seen, archived = mail_flags(receipts, email)
         ids = (path.rsplit("/", 1)[-1][:-5] for path in message_files(inbox))
         unread = sum(key not in seen and key not in archived for key in ids)
-        return dict(catalog, inbox=[], unread=unread, inbox_tree=inbox)
+        return dict(
+            catalog, inbox=[], unread=unread, inbox_tree=inbox, receipt_tree=receipts
+        )
     return dict(catalog, inbox=mailbox(inbox, receipts, email))
 
 
@@ -408,6 +411,74 @@ def message_summary(item, index):
         project=target["project"],
         task_title=target["title"],
         task_archived=bool(target["archived"]),
+    )
+
+
+def collect_alerts(view, previous, types):
+    """Compare immutable inbox subtrees, not unread counts or sender clocks."""
+    email = identity()
+    tree = view["inbox_tree"]
+    files = message_files(tree)
+    if previous:
+        names = (
+            git(
+                "diff-tree",
+                "-r",
+                "--no-renames",
+                "--diff-filter=A",
+                "--name-only",
+                previous,
+                tree,
+            )
+            .decode()
+            .splitlines()
+        )
+    else:
+        names = files.keys()
+    seen, archived = mail_flags(view["receipt_tree"], email)
+    paths = [
+        name
+        for name in names
+        if name in files
+        and (mid := Path(name).stem) not in seen
+        and mid not in archived
+    ]
+    count = 0
+    single = None
+    for start in range(0, len(paths), 64):
+        batch = {name: files[name] for name in paths[start : start + 64]}
+        for name, _, e in storage.values(git, batch):
+            if Path(name).stem != e["id"] or email not in e.get("to", []):
+                continue
+            check(e)
+            if alerts.category(e, email) in types:
+                count += 1
+                single = e
+    if count != 1:
+        return {"count": count}
+    tid = single.get("task", single["id"])
+    target = next(
+        (t for key in ("tasks", "archived_links") for t in view[key] if t["id"] == tid),
+        None,
+    )
+    item = message_summary(single, {tid: target})
+    return dict(
+        count=1,
+        **{
+            k: item[k]
+            for k in (
+                "id",
+                "task",
+                "task_title",
+                "task_archived",
+                "discussion",
+                "target",
+                "author",
+                "by",
+                "at",
+            )
+            if k in item
+        },
     )
 
 
@@ -524,6 +595,7 @@ def snapshot(include_archive=False, compact=False, paged=False) -> dict:
     collaboration.annotate(view["tasks"], view["projects"], identity(), today)
     if paged:
         view.pop("inbox_tree")
+        view.pop("receipt_tree")
         view["pins"] = languages.pins(settings.connection(CONFIG))
     else:
         index = {t["id"]: t for t in [*links, *view["tasks"]]}
@@ -1330,7 +1402,10 @@ def action(kind: str, fields: dict) -> dict:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if kind == "configure":
             return register_profile()
-        return dispatch(kind, fields)
+        result = dispatch(kind, fields)
+    if kind in ("sync", "watch-alerts") and "alerts" in result:
+        alerts.deliver(settings.connection(CONFIG), result["alerts"])
+    return result
 
 
 def task_context(head: str, tid: str):
@@ -1345,6 +1420,37 @@ def task_context(head: str, tid: str):
 
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
+    if kind == "alerts":
+        return alerts.configure(settings.connection(CONFIG), fields.get("options"))
+    if kind == "watch-alerts":
+        key = settings.connection(CONFIG)
+        prefs = alerts.preferences(alerts.read(key))
+        if fields.get("hidden"):
+            # A hidden tab never pushes local writes. A detached listener takes precedence.
+            if (
+                not prefs["desktop"]
+                or prefs["background"]
+                or alerts.recently_visible(key)
+            ):
+                return dict(
+                    alerts=dict(
+                        desktop=prefs["desktop"], background=prefs["background"]
+                    )
+                )
+        elif not prefs["background"]:
+            return {}
+        pull(head)
+        latest = ref(LOCAL)
+        view = overview(latest, identity(), False, counts_only=True)
+        return dict(
+            alerts=alerts.scan(
+                key,
+                view["inbox_tree"],
+                partial(collect_alerts, view),
+                False,
+                languages.current(),
+            )
+        )
     # A CLI handoff should not silently supersede a teammate's new assignment.
     if (
         head
@@ -1440,6 +1546,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         "archive",
         "restore",
         "message",
+        "mail",  # Reads one immutable inbox ID for the current recipient.
         "create",
     ):
         require(fields["revision"] == head, "本地看板已变化，请刷新后重试")
@@ -1507,9 +1614,26 @@ def dispatch(kind: str, fields: dict) -> dict:
     if kind in ("sync", "push"):
         result = synchronize()
         if fields.get("paged") and result["synced"]:
-            tree = overview(result["revision"], identity(), False, counts_only=True)[
-                "inbox_tree"
-            ]
+            view = overview(result["revision"], identity(), False, counts_only=True)
+            tree = view["inbox_tree"]
+            if fields.get("alerts") in ("visible", "hidden"):
+                try:
+                    result["alerts"] = alerts.scan(
+                        settings.connection(CONFIG),
+                        tree,
+                        partial(collect_alerts, view),
+                        fields["alerts"] == "visible",
+                        fields.get("lang", LANG),
+                    )
+                except (
+                    OSError,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    subprocess.TimeoutExpired,
+                ):
+                    # A local alert failure must not turn successful Git sync into a failed edit.
+                    result["alerts"] = {"warning": "提醒检查失败，请查看收件箱"}
             if tree:
                 message_job(REPO, tree, identity())
         return result
@@ -1619,6 +1743,8 @@ def main() -> None:
     )
 
     commands = parser.add_subparsers(dest="command", required=True)
+    alert_cmd = commands.add_parser("alerts")
+    alerts.arguments(alert_cmd)
     updates = commands.add_parser("update")
     options = updates.add_mutually_exclusive_group()
     for name, help_text in (
@@ -1868,6 +1994,10 @@ def main() -> None:
         and args.description is None
     ):
         raise ValueError("请填写变更说明或修改任务标题、描述")
+    if args.command == "alerts":
+        connect()
+        print(json.dumps(alerts.cli(args, action, LANG), ensure_ascii=False, indent=2))
+        return
     if args.command == "update":
         result = updater.run(args.mode or "apply")
         if result.get("error"):
