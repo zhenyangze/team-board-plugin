@@ -440,9 +440,6 @@ textarea {
   max-width: 880px;
   padding: 20px;
 }
-.entry.unread {
-  border-left: 4px solid #26866b;
-}
 .entry .row {
   flex-wrap: wrap;
 }
@@ -592,9 +589,6 @@ body[aria-busy] button {
   }
   progress::-webkit-progress-value {
     background: #6dc5a4;
-  }
-  .entry.unread {
-    border-left-color: #85e2bf;
   }
   #toast:not(:empty) {
     background: #d3f3e6;
@@ -1073,8 +1067,143 @@ th {
 #focusProject {
   max-width: 100%;
 }
-#letters .row {
-  flex-wrap: wrap;
+.tools.mailTools {
+  gap: 6px;
+}
+.mailTools :is(input, select, button) {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+#mailSearch {
+  flex: 1 1 160px;
+  max-width: 360px;
+}
+#mailProject {
+  max-width: min(34%, 190px);
+}
+#readPage:empty {
+  display: none;
+}
+#letters .mailRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 18px;
+  margin: 0;
+  padding: 8px 10px 8px 13px;
+  max-width: none;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+  border-radius: 0;
+  box-shadow: none;
+  position: relative;
+}
+.mailRow.unread::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.mailRow .plain {
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  color: inherit;
+}
+.mailSubject,
+.mailSnippet,
+.mailActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mailSubject > *,
+.mailSnippet > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mailSubject small {
+  flex: none;
+  max-width: 42%;
+  color: var(--green);
+}
+.mailRow.unread .mailSubject button {
+  font-weight: 650;
+}
+.mailRow time,
+.mailActions,
+.mailSnippet {
+  color: var(--muted);
+  font-size: 12px;
+}
+.mailRow time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mailSnippet {
+  margin-top: 2px;
+}
+.mailSnippet span:has(+ button) {
+  flex: none;
+  max-width: 44%;
+  padding-right: 8px;
+  border-right: 1px solid var(--edge);
+}
+.mailSnippet button {
+  font-size: 13px;
+  font-weight: 400;
+}
+.mailRow button:hover,
+.mailRow button:focus-visible {
+  color: var(--green);
+  text-decoration: underline;
+}
+.mailActions {
+  gap: 4px;
+}
+.mailActions > * {
+  flex: 1;
+  min-width: 60px;
+  text-align: center;
+}
+.mailActions .plain {
+  text-align: center;
+  padding: 5px 4px;
+}
+.mailActions [data-op="read"] {
+  color: var(--green);
+}
+#letters > [data-op="more"] {
+  width: 100%;
+  margin-top: 10px;
+}
+@media (max-width: 840px) {
+  #mailSearch {
+    max-width: none;
+  }
+  .mailTools :is(select, input, button) {
+    padding: 6px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 700px) {
+  #letters .mailRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 6px;
+    padding-right: 0;
+  }
+  .mailContent {
+    grid-column: 1/-1;
+  }
+  .mailActions .plain {
+    padding: 6px 4px;
+  }
 }
 @media (prefers-color-scheme: dark) {
   .reason.overdue,
@@ -1256,6 +1385,40 @@ th {
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
+}
+.cardOrigin {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.laneLinks {
+  display: none;
+}
+@media (max-width: 1250px) {
+  .projectBoard #cards:has(.laneLinks) {
+    display: flex;
+    flex-direction: column;
+  }
+  .laneLinks {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    flex: none;
+    margin-bottom: 5px;
+  }
+  .laneLinks button {
+    padding: 5px 3px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--green);
+    flex: auto;
+  }
+  .laneLinks + .lanes {
+    height: auto;
+    flex: 1;
+    min-height: 0;
+  }
 }
 .cardMeta .mono {
   white-space: nowrap;

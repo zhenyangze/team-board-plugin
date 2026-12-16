@@ -55,21 +55,25 @@ def seed(root):
     write("board-format.json", dict(format="git-team-board", version=1))
     projects = [
         record(
-            i, "project", name=f"项目 {i:03} · 长名称验收", stages=list(board.STAGES)
+            i,
+            "project",
+            name=f"项目 {i:03} · 长名称验收",
+            stages=["计划", "联调", "QA", "发布"] if i == 2 else list(board.STAGES),
         )
         for i in range(1, 161)
     ]
     messages = []
     for i in range(480):
-        p = projects[0]
+        custom = 180 <= i < 240
+        p = projects[int(custom)]
         e = record(
             1000 + i,
             "create",
             project=p["id"],
             title=f"任务 {i:04}",
             owner=board.identity(),
-            stage=board.STAGES[0],
-            note=f"验收记录 {i:04}",
+            stage=p["stages"][1 + i % 3 if custom else 0],
+            note=f"验收记录 {i:04}" + ("\n<b>详细说明</b>" * 100 if i == 479 else ""),
             due=date.today().isoformat(),
             priority="P0",
             to=[board.identity()],
@@ -139,13 +143,68 @@ def check(root):
             loc(".card").first.wait_for()
             assert loc(".pin[aria-pressed=true]").count() == 2
             assert "160" in loc(".projectRow").first.inner_text()
+
+            def visible_rows(selector):
+                return loc(selector).evaluate_all(
+                    """es=>es.filter(e=>e.getBoundingClientRect().top>=0 &&
+                    e.getBoundingClientRect().bottom<=innerHeight).length"""
+                )
+
             for key in ("mine", "focus", "archive", "inbox"):
                 click(f'#nav [data-id="{key}"]')
                 assert p.evaluate(
                     "scrollY===0 && document.querySelector('h1').getBoundingClientRect().top>0"
                 )
+                if key == "mine":
+                    assert loc(".lane .count").all_inner_texts() == [
+                        "180",
+                        "20",
+                        "20",
+                        "20",
+                    ]
+                    assert (
+                        "联调"
+                        in loc(".lane").nth(1).locator(".cardOrigin").first.inner_text()
+                    )
+                    assert (
+                        "QA"
+                        in loc(".lane").nth(2).locator(".cardOrigin").first.inner_text()
+                    )
+                    assert loc(".compact .cardTitle").count() == 90
+                    p.set_viewport_size({"width": 1280, "height": 720})
+                    assert visible_rows(".lane:first-child .card") >= 6
+                    p.set_viewport_size({"width": 390, "height": 844})
+                    click('[data-op=jumpLane][data-id="1"]')
+                    assert loc(".lane").nth(1).bounding_box()["x"] < 24
+                    assert p.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"
+                    )
+                    p.fill("#search", "任务 0181")
+                    assert loc(".lane").nth(2).bounding_box()["x"] < 24
+                    assert loc(".card").count() == 1
+                    p.fill("#search", "")
+                    click('[data-op=jumpLane][data-id="0"]')
+                    p.set_viewport_size({"width": 1440, "height": 900})
+                    click("[data-op=density][data-id=standard]")
+                    assert loc(".cardTitle").count() == 0
+                    click("[data-op=density][data-id=compact]")
                 if key == "inbox":
                     assert loc(".entry").count() == 30
+                    p.set_viewport_size({"width": 1280, "height": 720})
+                    assert visible_rows("#letters .entry") >= 8
+                    click("#letters .mailSnippet button")
+                    assert (
+                        loc("#editor .bodytext").text_content().count("<b>详细说明</b>")
+                        == 100
+                    )
+                    assert not loc("#editor .bodytext b").count()
+                    click("#editor [data-op=close]")
+                    p.set_viewport_size({"width": 390, "height": 844})
+                    assert visible_rows("#letters .entry") >= 4
+                    assert p.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"
+                    )
+                    p.set_viewport_size({"width": 1440, "height": 900})
                     ids = loc("#letters [data-op=read]").evaluate_all(
                         "es=>es.map(e=>e.dataset.id)"
                     )
@@ -180,17 +239,19 @@ def check(root):
                     event = json.loads(board.git("show", head + ":" + path))
                     assert sorted(ids) == event["messages"]
                 more = loc('#page [data-op="more"], #page [data-op="moreLane"]').first
+                scroller = loc(".laneBody").first if key == "mine" else loc("html")
                 for _ in range(5):
-                    p.evaluate("scrollTo(0,document.documentElement.scrollHeight)")
+                    scroller.evaluate("e=>e.scrollTop=e.scrollHeight")
                     settle()
-                    y = p.evaluate("scrollY")
+                    y = scroller.evaluate("e=>e.scrollTop")
                     assert more.bounding_box()["y"] < 900
                     assert loc("#nav .active").bounding_box()["y"] >= 0
                     more.click()
                     settle()
-                    assert abs(p.evaluate("scrollY") - y) < 2
+                    assert abs(scroller.evaluate("e=>e.scrollTop") - y) < 2
                 if key == "mine":
                     assert loc(".lane").first.locator(".card").count() == 180
+                    assert loc(".laneBody").nth(1).evaluate("e=>e.scrollTop") == 0
                 if key == "archive":
                     p.fill("#search", "任务 0240")
                     settle()

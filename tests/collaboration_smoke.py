@@ -150,7 +150,23 @@ def check(tmp):
             assert not page.locator(".focusItem").count()
             assert not run(peer, "inbox", "--project", p)[0].get("accepts")
             assert run(peer, "context", assigned)["task"]["stage"] == "进行中"
+            click("#nav [data-op=view][data-id=mine]")
+            assert (
+                page.locator(".lane")
+                .nth(1)
+                .locator(f'.card[data-id="{assigned}"]')
+                .count()
+                == 1
+            )
             click("[data-op=view][data-id=inbox]")
+            page.locator("#mailSearch").fill("单独提醒")
+            click(".mailSubject [data-op=mail]")
+            assert page.locator("#editor .bodytext").inner_text() == "单独提醒"
+            click("#editor [data-op=close]")
+            click("#letters [data-op=file]")
+            click("[data-op=archivedMail]")
+            click("#letters [data-op=unfile]")
+            click("[data-op=archivedMail]")
             page.locator("#mailProject").select_option(p)
             page.locator("#mailSearch").fill("发布清单")
             click("#readPage button")

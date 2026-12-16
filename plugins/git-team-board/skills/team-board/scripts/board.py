@@ -531,6 +531,10 @@ def snapshot(include_archive=False, compact=False, paged=False) -> dict:
     if compact:
         view = {
             **view,
+            "projects": [
+                dict(p, review_stage=workflow.suggest(p["stages"])["review"])
+                for p in view["projects"]
+            ],
             # Keep storage hashes and event metadata out of browser snapshots.
             "library": [
                 {

@@ -214,8 +214,8 @@ function inbox() {
   $("#page").innerHTML =
     `<div class="between"><h1>${t("收件箱")}</h1>${btn("message", t("发消息"), "", "primary")}</div>
     <div class="summary">${t("仅显示发给")} ${esc(data.me)} ${t("的消息。仓库读者可查看全部记录。")}</div>
-    <div class="row tools">${projectFilter("mailProject", mailProject)}
-    <input type="search" id="mailSearch" placeholder="${t("搜索发件人、任务或摘要")}" value="${esc(mailQuery)}">
+    <div class="row tools mailTools">${projectFilter("mailProject", mailProject)}
+    <input type="search" id="mailSearch" aria-label="${t("搜索发件人、任务或摘要")}" placeholder="${t("搜索发件人、任务或摘要")}" value="${esc(mailQuery)}">
     ${btn("archivedMail", archivedMail ? t("返回收件箱") : t("已归档消息"))}${btn("unread", unreadOnly ? t("查看全部") : t("只看未读"))}
     <span id="readPage"></span></div><div id="letters"></div>`;
   $("#mailProject").onchange = (e) => {
@@ -296,14 +296,41 @@ function drawLetters(more, extra = null) {
                 ? stageLabel(p, e.stage)
                 : t("追加上下文");
         const linked = e.task_title && p;
-        return `<article class="entry ${e.read ? "" : "unread"}"><div class="between"><strong>${esc(e.author)} · ${esc(e.by)}</strong><small>${when(e)}</small></div>
-      ${linked ? `<h3>${esc(p.name)} / ${esc(e.task_title)} · ${esc(label)} ${e.task_archived ? " · " + t("已归档") : ""}</h3>` : ""}
-      ${e.attachment_count ? `<small>${t("上传附件")} · ${e.attachment_count}</small>` : ""}
-      <p>${esc(e.note)}</p><div class="row">
-      ${linked && e.discussion ? btn("commentLink", t("查看评论"), e.id) : linked ? btn(e.task_archived ? "archivedTask" : "task", t("查看任务"), tid) : ""}
-      ${e.truncated ? btn("mail", t("阅读全文"), e.id) : ""}
-      ${btn(e.archived ? "unfile" : "file", e.archived ? t("恢复消息") : t("归档消息"), e.id)}
-      ${e.read ? t("已读") : btn("read", t("标为已读"), e.id)}</div></article>`;
+        const op = e.discussion
+          ? "commentLink"
+          : e.task_archived
+            ? "archivedTask"
+            : "task";
+        const sender = e.author + " · " + e.by;
+        const subject = linked ? e.task_title : sender;
+        const action = linked
+          ? t(e.discussion ? "查看评论" : "查看任务")
+          : t("阅读全文");
+        const meta = [
+          linked && e.author,
+          linked && p.name,
+          e.attachment_count && t("上传附件") + " " + e.attachment_count,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const title = action + " · " + subject;
+        return `<article class="entry mailRow ${e.read ? "" : "unread"}">
+          <div class="mailContent">
+            <div class="mailSubject">
+              <button type="button" class="plain" data-op="${linked ? op : "mail"}" data-id="${esc(linked && !e.discussion ? tid : e.id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(subject)}</button>
+              ${linked ? `<small>${esc(label)}${e.task_archived ? " · " + t("已归档") : ""}</small>` : ""}
+            </div>
+            <div class="mailSnippet">
+              ${meta ? `<span title="${esc(sender + (p ? " · " + p.name : ""))}">${esc(meta)}</span>` : ""}
+              ${e.note ? `<button type="button" class="plain" data-op="mail" data-id="${esc(e.id)}" title="${t("阅读全文")}" aria-label="${t("阅读全文")} · ${esc(subject)}">${esc(e.note)}${e.truncated ? "…" : ""}</button>` : ""}
+            </div>
+          </div>
+          <time datetime="${esc(e.at)}">${when(e)}</time>
+          <div class="mailActions">
+            ${e.read ? `<small>${t("已读")}</small>` : btn("read", t("标为已读"), e.id, "plain")}
+            ${btn(e.archived ? "unfile" : "file", e.archived ? t("恢复消息") : t("归档消息"), e.id, "plain")}
+          </div>
+        </article>`;
       })
       .join("") || '<div class="empty">' + t("没有消息") + "</div>") +
     (more ? btn("more", t("加载更多")) : "");

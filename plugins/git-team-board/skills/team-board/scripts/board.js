@@ -261,16 +261,19 @@ async function api(kind, fields = {}) {
       schedule();
       return;
     }
-    if (kind === "mail")
-      return (
-        modal(
-          ui("消息全文"),
-          '<p class="bodytext"></p>',
-          "dismiss",
-          ui("关闭"),
-        ),
-        ($(".bodytext").textContent = result.body)
+    if (kind === "mail") {
+      const message = data.inbox.find((row) => row.id === fields.message);
+      const byline = message
+        ? [message.author, message.by, when(message)].join(" · ")
+        : "";
+      modal(
+        ui("消息全文"),
+        `<p class="muted">${esc(byline)}</p><p class="bodytext">${esc(result.body)}</p>`,
+        "dismiss",
+        ui("关闭"),
       );
+      return;
+    }
     if (dialog.open) dialog.close();
     if (data && data.connection !== result.board.connection) {
       view = "";
@@ -412,11 +415,9 @@ function render(added) {
     page = $("#page");
   rememberLanes();
   page.classList.toggle("libraryPage", Boolean(p && panel === "library"));
-  page.classList.toggle("projectBoard", Boolean(p && panel === "board"));
-  page.classList.toggle(
-    "compact",
-    Boolean(p && panel === "board" && data.density !== "standard"),
-  );
+  const boardView = view === "mine" || Boolean(p && panel === "board");
+  page.classList.toggle("projectBoard", boardView);
+  page.classList.toggle("compact", boardView && data.density !== "standard");
   if (view === "focus") return focusView();
   if (view === "inbox") return inbox();
   if (p && panel === "report") return reportView(p);
@@ -438,12 +439,12 @@ function render(added) {
   const conflicts = list.filter((t) => t.conflict);
   const summary = `<div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${ui("已完成")} ${completed} / ${list.length}
   ${conflicts.length ? btn("task", conflicts.length + " " + ui("项冲突待确认"), conflicts[0].id, "warn") : ""}</div>`;
-  const heading = p
+  const heading = boardView
     ? `<div class="between projectHeading">
-    <div class="row"><h1>${esc(p.name)}</h1>${summary}</div>
-    <div class="row">${densityControl()}${writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : ""}</div>
+    <div class="row"><h1>${p ? esc(p.name) : ui("我的任务")}</h1>${summary}</div>
+    <div class="row">${densityControl()}${!p ? btn("project", ui("＋ 新建项目")) : writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : ""}</div>
   </div>`
-    : `<div class="between"><h1>${view === "archive" ? ui("归档任务") : ui("我的任务")}</h1>${btn("project", ui("＋ 新建项目"))}</div>${summary}`;
+    : `<div class="between"><h1>${ui("归档任务")}</h1>${btn("project", ui("＋ 新建项目"))}</div>${summary}`;
   page.innerHTML =
     (p ? tabs(p) : "") +
     heading +
@@ -460,7 +461,7 @@ function render(added) {
           .join("")}</div>`
       : ui("跨项目任务")
   }
-  ${p ? '<small id="matches" role="status"></small>' : ""}<div class="row">${
+  ${boardView ? '<small id="matches" role="status"></small>' : ""}<div class="row">${
     p
       ? `<select aria-label="${ui("负责人筛选")}" id="owner">${
           opt("", ui("全部负责人"), "") +
@@ -593,7 +594,12 @@ function compactCard(t) {
       : (overdue ? ui("已逾期") + " " : "") + (date || "");
   const flags =
     (t.conflict ? `<b class="warn">${ui("冲突")}</b>` : "") + taskFlags(t);
+  const source = view === "mine" ? project(t.project) : null;
+  const origin = source
+    ? source.name + " · " + stageLabel(source, t.stage)
+    : "";
   const hint = [
+    origin,
     t.parent && "↳ " + taskName(t, t.parent),
     t.title,
     t.latest.note?.slice(0, 240),
@@ -603,7 +609,7 @@ function compactCard(t) {
   return btn(
     "task",
     `<div class="cardTitle" title="${esc(hint)}"><span class="prio ${esc(priority)}" title="${esc(priorityLabel(priority))}">${esc(priority)}</span>${t.parent ? '<span aria-label="' + ui("子任务") + '">↳</span>' : ""}<h3>${esc(t.title)}</h3></div>
-    <div class="cardMeta">${person(t)}<span class="mono" title="${esc(t.id)}">#${esc(t.id.slice(0, 6))}</span>
+    <div class="cardMeta">${source ? `<span class="cardOrigin" title="${esc(origin)}">${esc(origin)}</span>` : person(t)}<span class="mono" title="${esc(t.id)}">#${esc(t.id.slice(0, 6))}</span>
     ${due ? `<time class="${overdue ? "warn" : ""}" title="${esc(due)}" datetime="${esc(due)}">${esc(deadline)}</time>` : ""}</div>
     ${flags ? `<div class="badges">${flags}</div>` : ""}`,
     t.id,
@@ -651,6 +657,13 @@ function rememberLanes() {
     },
   );
 }
+function showLane(index, focus = false) {
+  const lanes = $(".projectBoard .lanes");
+  const lane = lanes.children[index];
+  lanes.scrollLeft +=
+    lane.getBoundingClientRect().left - lanes.getBoundingClientRect().left;
+  if (focus) lane.querySelector(".laneBody").focus({ preventScroll: true });
+}
 function restoreLanes() {
   const lanes = $(".projectBoard .lanes");
   if (!lanes || !lanesState.anchors) return;
@@ -669,6 +682,13 @@ function restoreLanes() {
 function cards() {
   if (view === "archive") return archivePage();
   drawCards();
+}
+// Use each project's actual workflow. Keep custom stage names on the card.
+function personalLane(item) {
+  const source = project(item.project);
+  if (done(item)) return 3;
+  if (item.stage === source.stages[0]) return 0;
+  return item.stage === source.review_stage ? 2 : 1;
 }
 function drawCards(archiveResult) {
   const p = project(view);
@@ -703,8 +723,9 @@ function drawCards(archiveResult) {
               .toLowerCase()
               .includes(needle)),
       );
+  const boardView = Boolean(p) || view === "mine";
   const cardContent =
-    p && data.density !== "standard"
+    boardView && data.density !== "standard"
       ? compactCard
       : (t) => {
           const latest = t.latest;
@@ -727,22 +748,29 @@ function drawCards(archiveResult) {
     ? p.stages
     : view === "archive"
       ? [ui("已归档")]
-      : [ui("待处理"), ui("已完成")];
+      : [ui("待处理"), ui("进行中"), ui("待验收"), ui("已完成")];
   const groups = columns.map(() => []);
   const stages = new Map(columns.map((name, i) => [name, i]));
   for (const item of list) {
     const i = p
       ? stages.get(item.stage)
-      : Number(view !== "archive" && done(item));
+      : view === "archive"
+        ? 0
+        : personalLane(item);
     groups[i]?.push(item);
   }
   lanesState.groups = groups;
   lanesState.card = card;
-  if (p) {
+  if (boardView) {
     $("#matches").textContent =
       needle || filter || facet ? ui("匹配") + " " + list.length : "";
   }
+  const jump =
+    view === "mine"
+      ? `<div class="laneLinks">${columns.map((name, i) => btn("jumpLane", esc(name) + " " + groups[i].length, i, "plain")).join("")}</div>`
+      : "";
   $("#cards").innerHTML =
+    jump +
     '<div class="lanes">' +
     columns
       .map((name, i) => {
@@ -759,11 +787,14 @@ function drawCards(archiveResult) {
           items.slice(0, count).map(card).join("") + more ||
           '<div class="empty">' + ui("暂无任务") + "</div>";
         return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${archiveResult?.matched ?? items.length}</span></div>
-      ${p ? `<div class="laneBody">${body}</div>` : body}</section>`;
+      ${boardView ? `<div class="laneBody" tabindex="0" aria-label="${esc(stageLabel(p, name))}">${body}</div>` : body}</section>`;
       })
       .join("") +
     "</div>";
-  if (p) restoreLanes();
+  if (view === "mine" && !lanesState.anchors && !groups[0].length) {
+    const first = groups.findIndex((items) => items.length);
+    if (first > 0) showLane(first);
+  } else if (boardView) restoreLanes();
 }
 function modal(title, fields, kind, label, extra = "") {
   resetWorkspace();
@@ -1056,6 +1087,9 @@ document.addEventListener("click", (e) => {
       break;
     case "density":
       if (id !== data.density) api("density", { density: id });
+      break;
+    case "jumpLane":
+      showLane(Number(id), true);
       break;
     case "moreLane":
       appendLane(b, Number(id));
