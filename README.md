@@ -94,6 +94,21 @@ Each board write commits locally and immediately tries to push all pending chang
 
 `show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks. Sync before changing computers.
 
+## Edit a task and inspect previous versions
+
+With write access, the task creator, assignee, project owner and admins can edit an active task. Restore archived tasks first. **Edit history** opens the activity log where creation and subsequent edits are expandable. Saving records a Git event and notifies the creator and affected assignees except the sender. Existing tasks need no migration. Upgrade all clients to 1.20.0 or later so they can read text revisions.
+
+On creation, edits and handoffs, select text and apply headings, emphasis, lists, checklists, quotes, code blocks or tables. Toggle **Preview** for live formatting. Git stores Markdown. Checklist items are descriptive and do not change subtasks.
+
+```sh
+team-board context TID
+team-board change TID --expected HEAD_ID --title "Checkout" --description-file spec.md
+team-board context TID --description > current.md
+team-board context TID --original-description > original.md
+```
+
+Use the ID in `task.heads[].id`. Supply only the fields to change. Choose `--description TEXT`, `--description-file PATH`, `--description-stdin` or `--clear-description`. Use `--note` for an optional change reason. Review stale edits before retrying. For conflicting offline changes, select and edit the desired version in the browser or repeat `--expected` for every head and supply the assignee, stage and all conflicting fields.
+
 ## Code and long descriptions
 
 Task titles allow 120 characters and notes allow 30,000. Edit oversized drafts or select **Convert to attachment** when creating a task or adding a handoff. Immediately after a large paste, conversion keeps the surrounding description. After editing, conversion uses the whole note. You can undo before saving. Wrap code in triple backticks and optionally specify `js`, `ts`, `json` or `python` on the opening line. Code blocks scroll independently and include a copy button. HTML stays inert.
@@ -104,10 +119,10 @@ Replace `PID` and `TID` with project and task IDs. Each example runs independent
 team-board create PID "Checkout" --note-file spec.md
 team-board comment TID --note-stdin < review.md
 team-board create PID "Build log" --note-file build.log --note-as-attachment
-team-board context TID --description > original.md
+team-board context TID --description > current.md
 ```
 
-Choose one of `--note`, `--note-file PATH` or `--note-stdin`. Both file and stdin inputs preserve UTF-8 indentation and line breaks. `--note-file -` also reads stdin. In a terminal, press Ctrl+D on a new line to finish. Oversized notes fail before writing. On `create` and `change`, opt into `--note-as-attachment` to save the text as `task-description.txt` in the same commit. To keep the original filename, use `--file PATH` with a separate short note. Each file can be up to 20 MiB. `context TID --description` outputs the initial description only. Use `download` for attachments. Check shared content for sensitive data before submission.
+Choose one of `--note`, `--note-file PATH` or `--note-stdin`. Both file and stdin inputs preserve UTF-8 indentation and line breaks. `--note-file -` also reads stdin. In a terminal, press Ctrl+D on a new line to finish. Oversized notes fail before writing. On `create` and `change`, opt into `--note-as-attachment` to save the text as `task-description.txt` in the same commit. To keep the original filename, use `--file PATH` with a separate short note. Each file can be up to 20 MiB. `context TID --description` outputs the current description only. Use `download` for attachments. Check shared content for sensitive data before submission.
 
 ## Create tasks with screenshots and files
 
@@ -165,13 +180,12 @@ team-board context TID --with-files --output ./order-inputs
 
 **Focus** lists unfinished work across projects. Filter by project or by the reason a task needs attention. A task can count toward multiple filters and appears once in the list. **My tasks** shows all active cards assigned to you.
 
-![Focus groups incoming handoffs, deadlines and blocked work across projects](docs/screenshots/en/focus.png)
+![Focus groups assignments in the first stage, deadlines and blocked work across projects](docs/screenshots/en/focus.png)
 
 | Filter | What to check |
 | --- | --- |
 | `conflict` | Competing updates on a task you created, own, or administer |
-| `incoming` | A teammate assigned you work and is waiting for you to accept |
-| `waiting` | You handed off work and the recipient has yet to accept |
+| `incoming` | Unfinished work assigned to you by others that is still in the first stage |
 | `overdue`, `today`, `soon` | Your deadlines by local date. The next three days start tomorrow |
 | `blocked` | Your tasks with unmet prerequisites or inconsistent links |
 
@@ -179,24 +193,23 @@ team-board context TID --with-files --output ./order-inputs
 team-board focus
 team-board focus --project PID --filter incoming
 team-board show --task TID
-team-board accept TID --assignment HANDOFF_ID --note "Reviewed the mockups. Testing this afternoon."
 team-board claim UNASSIGNED_TID --note "I'll handle acceptance testing."
 ```
 
-Use `claim` for unassigned work. To acknowledge work assigned to you, read the task history and pass its current `handoff.id` as `HANDOFF_ID`. Both actions check the latest assignment online and leave the task unchanged if that check fails. Use `focus --cached` offline.
+Use `claim` for unassigned work. Existing scripts can send an optional receipt with `accept TID --assignment HANDOFF_ID` using the current `handoff.id`. Receipts have no effect on ownership. Both commands check the current assignment online. Use `focus --cached` offline.
 
-The primary action changes with your role, assignment and stage. You can claim unassigned work or accept an incoming handoff. Recognized stages offer **Start work** or **Approve work**. For custom workflows, click the stage to select a column. During review, choose **More → Request changes** to send work back with a reason.
+The primary action changes with your role, assignment and stage. You can claim unassigned work or start directly on a task assigned to you. Recognized stages offer **Start work** or **Approve work**. For custom workflows, click the stage to select a column. During review, choose **More → Request changes** to send work back with a reason.
 
-Click the assignee, due date or priority to edit just that field. Use **More → Edit details** for dependencies, parent tasks and linked resources. The same menu lets you add subtasks and archive work. Automatic field summaries go to the activity log and leave the latest handoff visible.
+Click the assignee, due date or priority to edit just that field. Use **Edit task** beside the description for the title, acceptance criteria, stage, assignment, dates, parent, dependencies and linked resources. **More** contains subtask creation and archiving. Automatic field summaries go to the activity log and leave the latest handoff visible.
 
 When assigning work, search by name or email, check the address, then click a result or use the arrow keys and Enter. Confirm an unknown address with **Use this new email**. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
 
-Since 1.4.0, assigning an unfinished task to someone else creates a handoff request. **Accept handoff** records a receipt and notifies the sender and task creator. The stage and inbox read status stay unchanged. Acceptance is optional. Reassignment creates a new request. Completed and archived work leaves Focus. Older tasks receive no retroactive requests, and Focus sends no automatic reminders.
+Assignment and reassignment take effect immediately. Transfers preserve the current stage and inbox read status. Older requests also take effect without creating receipts. With the web UI closed, messages remain in the Git inbox. Use `team-board inbox --unread` to check them. There is no background notification service.
 
 <details>
-<summary>View a task awaiting acceptance</summary>
+<summary>View an assigned task</summary>
 
-![Release readiness task with the sender, due date, checklist and Accept handoff button](docs/screenshots/en/task-detail.png)
+![Assigned release task with due date and checklist](docs/screenshots/en/task-detail.png)
 
 </details>
 
@@ -204,7 +217,7 @@ Since 1.4.0, assigning an unfinished task to someone else creates a handoff requ
 
 Click the copy icon in the top right of a task card or **Copy context** in its details. Paste the text into an agent you trust. Review it before sharing outside your team. If the browser blocks clipboard access, it opens the selected text for manual copying.
 
-The brief uses saved data from the local board, including the original description, status, owner, priority, due date, related tasks, recent updates, latest delivery evidence and visible comments. It lists resource names and IDs without embedding file contents. It excludes unsaved drafts and withdrawn comments. It flags abbreviated content and includes the command to retrieve the full task. Sync first if you need the newest remote changes.
+The brief uses saved data from the local board, including the current description, status, owner, priority, due date, related tasks, recent updates, latest delivery evidence and visible comments. It lists resource names and IDs without embedding file contents. It excludes unsaved drafts and withdrawn comments. It flags abbreviated content and includes the command to retrieve the full task. Sync first if you need the newest remote changes.
 
 ```sh
 team-board context TID --prompt
@@ -248,7 +261,7 @@ team-board handoff OTHER_TID --to qa@example.org --summary "Ready for QA" --next
 team-board context TID --with-files --output ./delivery-copy
 ```
 
-- `complete` uses the final project stage and retains the assignee. `handoff` preserves the stage and requests acceptance from the new assignee. Both keep existing links and append repeated `--resource` and `--file` entries. Optional text fields include `--decisions`, `--remaining` and `--next-steps`. Each text field accepts up to 30,000 characters. `--context` reads UTF-8 text into the record. Use `--file` to attach the original.
+- `complete` uses the final project stage and retains the assignee. `handoff` transfers ownership immediately while keeping the current stage. Both keep existing links and append repeated `--resource` and `--file` entries. Optional text fields include `--decisions`, `--remaining` and `--next-steps`. Each text field accepts up to 30,000 characters. `--context` reads UTF-8 text into the record. Use `--file` to attach the original.
 - A single local Git commit contains the state, delivery record, uploaded files and notification entries. Failed validation leaves the previous board revision intact. Pending delivery requires `team-board sync`. Check `synced` before relying on remote availability. To guard a long-running task, pass `--expected HEAD_ID` for each `task.heads[].id` from the context you reviewed. Otherwise the CLI checks its cached task heads against newly pulled changes.
 - `--commit` accepts repeated hexadecimal references. Without `--code-repo` they are recorded as supplied. With an explicit source worktree the CLI resolves the commits (default HEAD) and records the local repository name, current branch, and up to 100 changed file paths. It leaves source files and remotes alone. Review path names before sharing.
 - `context` returns task details, relationships, history, current comments, and resource metadata. Match `last_delivery_id` to a history entry for its `delivery` fields. Add `--cached` for an offline read. `--with-files` downloads current links, delivery attachments and visible comment files to a fresh directory, prefixing names with resource IDs. An optional `--output` path must be new. Linked folders are listed without copying their contents.
@@ -446,7 +459,7 @@ team-board report PID --csv > team-report.csv
 
 **Current workload** groups active cards by assignee, including subtasks and a separate unassigned row. **Activity** groups events by author, including archived history. Date filters apply only to activity and include both endpoints in local time.
 
-Updates include stage, assignment, and attribute changes. Reassigning work from one person to another counts as a handoff. The report counts standalone notes and accepted handoffs (`accepted`) separately. The `comments` column counts posts and replies, including later withdrawals. Edits, reactions, and withdrawals add no extra comments. Each person receives completion credit once per task in the selected period. Active days count distinct dates with activity. These figures describe recorded actions and cannot establish hours worked or individual performance.
+Updates include stage, assignment, and attribute changes. Reassigning work from one person to another counts as a handoff. The report counts standalone notes and explicit manual receipts (`accepted`) separately. The `comments` column counts posts and replies, including later withdrawals. Edits, reactions, and withdrawals add no extra comments. Each person receives completion credit once per task in the selected period. Active days count distinct dates with activity. These figures describe recorded actions and cannot establish hours worked or individual performance.
 
 ## Language
 

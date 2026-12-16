@@ -2,6 +2,14 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.20.0 — 2026-12-16
+
+- Make assignments and transfers effective immediately, including previous unanswered requests. Preserve stages, unread messages and historical receipts. Focus now uses `incoming` for work assigned by others in the first stage. The `waiting` filter has been removed.
+- Edit task titles, descriptions and acceptance criteria from the web or CLI. Keep the original event, read historical edits and check competing updates before merging.
+- `context TID --description` now exports the current description. Use `--original-description` to export the text recorded at creation.
+- Format Markdown using the toolbar and optional live preview. Keep the same source for CLI workflows.
+- Use a compact repository header across personal and project pages.
+
 ## 1.19.1 — 2026-12-16
 
 - Keep the project tabs aligned when switching between the board, library, reports and member permissions, including on narrow screens.
