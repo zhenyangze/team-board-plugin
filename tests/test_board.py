@@ -44,6 +44,71 @@ class BoardTest(unittest.TestCase):
         )["id"]
         self.call("b", "pull")
 
+    def test_multiline_cli_round_trip(self):
+        def cli(*args, data=b"", fail=False):
+            result = subprocess.run(
+                [sys.executable, "-B", SCRIPT, "--lang", "en", *args],
+                input=data,
+                capture_output=True,
+                cwd=self.root,
+                env={**os.environ, "GIT_TEAM_BOARD_HOME": str(self.root / "a")},
+            )
+            self.assertEqual(result.returncode != 0, fail, result.stderr)
+            return result.stderr if fail else result.stdout
+
+        raw = "    if x < 3:\r\n\tprint('`$ & <tag> 🐝')  \r\n".encode()
+        source = self.root / "my code.py"
+        source.write_bytes(raw)
+        create = ("create", self.project, "code")
+        tid = json.loads(cli(*create, "--note-file", source))["id"]
+        self.assertEqual(cli("context", tid, "--description"), raw)
+        self.assertEqual(self.call("b", "context", tid)["description"].encode(), raw)
+        cli("comment", tid, "--note-stdin", data=raw)
+        self.assertEqual(self.call("b", "comments", tid)[0]["text"].encode(), raw)
+        huge = ("🐝" * 30000 + "tail").encode()
+        head = self.git("--git-dir", self.remote, "rev-parse", "codex/team-board")
+        err = cli(*create, "--note-file", "-", data=huge, fail=True)
+        self.assertIn(b"30004", err)
+        self.assertIn(b"--note-as-attachment", err)
+        for value in (b"", b"\xff", b"bad\0input", b"api_key=ignored"):
+            cli(*create, "--note-stdin", data=value, fail=True)
+        cli(*create, "--note", "abc", "--note-stdin", data=raw, fail=True)
+        cli(*create, "--note-as-attachment", fail=True)
+        self.assertEqual(
+            self.git("--git-dir", self.remote, "rev-parse", "codex/team-board"), head
+        )
+        result = json.loads(
+            cli(
+                *create,
+                "--note-stdin",
+                "--note-as-attachment",
+                "--file",
+                source,
+                "--file-root",
+                self.root,
+                data=huge,
+            )
+        )
+        self.assertTrue(result["synced"])
+        self.assertEqual(len(result["attachments"]), 2)
+        target = self.root / "note.txt"
+        self.call("b", "download", result["attachments"][-1], "--output", target)
+        self.assertEqual(target.read_bytes(), huge)
+        updated = json.loads(
+            cli(
+                "change",
+                tid,
+                "--expected",
+                tid,
+                "--note-file",
+                "-",
+                "--note-as-attachment",
+                data=raw,
+            )
+        )
+        self.assertTrue(updated["synced"])
+        self.assertEqual(len(updated["attachments"]), 1)
+
     def test_incremental_file_versions_and_removal(self):
         folder = self.root / "demo"
         (folder / "css").mkdir(parents=True)

@@ -7,10 +7,12 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 import bundles
+import languages
 import library
 import settings
 import workflow
@@ -117,6 +119,30 @@ def capture_inputs(fields: dict, folder: Path) -> dict:
     return result
 
 
+def task_inputs(fields: dict, folder: Path, lang: str) -> dict:
+    # A text attachment is a byte-for-byte copy. Apply path substitutions
+    # only to the prose that remains on the card.
+    attachment_text = (
+        fields.pop("note") if fields.pop("note_as_attachment", False) else None
+    )
+    if fields.get("files"):
+        fields = capture_inputs(fields, folder)
+    if attachment_text is not None:
+        name = "task-description.txt"
+        existing = {item.name for item in fields.get("files", [])}
+        index = 1
+        while name in existing:
+            index += 1
+            name = f"task-description-{index}.txt"
+        attachment = folder / name
+        attachment.write_bytes(attachment_text.encode("utf-8"))
+        fields.setdefault("files", []).append(attachment)
+        if "relative_paths" in fields:
+            fields["relative_paths"].append(attachment.name)
+        fields["note"] = languages.translate("详见附件", lang) + " · " + attachment.name
+    return fields
+
+
 def commit_ids(values: list) -> list:
     if not isinstance(values, list) or any(
         not isinstance(v, str) or not re.fullmatch("[a-fA-F0-9]{7,64}", v)
@@ -164,6 +190,59 @@ def code_info(repo: Path | None, commits: list) -> dict:
     )
 
 
+def note_arguments(cmd, *aliases, required=False) -> None:
+    group = cmd.add_mutually_exclusive_group(required=required)
+    group.add_argument("--note", *aliases, help="交接上下文")
+    group.add_argument(
+        "--note-file",
+        metavar="PATH",
+        help="从 UTF-8 文件读取正文，使用 - 从标准输入读取",
+    )
+    group.add_argument(
+        "--note-stdin",
+        dest="note_file",
+        action="store_const",
+        const="-",
+        help="从标准输入读取正文，保留缩进和换行",
+    )
+
+
+def read_note(args, lang: str) -> None:
+    source = vars(args).pop("note_file", None)
+    attach = getattr(args, "note_as_attachment", False)
+    if source is not None:
+        if source == "-":
+            if sys.stdin.isatty():
+                print(
+                    languages.translate("请输入正文，完成后在新行按 Ctrl+D", lang),
+                    file=sys.stderr,
+                )
+            raw = sys.stdin.buffer.read(library.LIMIT + 1)
+        else:
+            raw = local_bytes(Path(source).expanduser(), library.LIMIT)
+        if len(raw) > library.LIMIT:
+            raise ValueError("单文件上限为 20 MiB")
+        try:
+            args.note = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("正文必须是 UTF-8 文本") from None
+        if not args.note.strip():
+            raise ValueError("正文文件或标准输入为空")
+    if attach and not (args.note or "").strip():
+        raise ValueError("请用 --note、--note-file 或 --note-stdin 提供附件正文")
+    if args.note is None:
+        return
+    if "\0" in args.note:
+        raise ValueError("正文不能包含空字符")
+    if source is not None or attach:
+        check_content(args.note.encode("utf-8"))
+    if not attach and len(args.note) > 30000:
+        hint = "正文超过 30000 字符，请拆分后提交"
+        if args.command in ("create", "change"):
+            hint += " · 使用 --note-as-attachment 保存完整正文，或用 --file 附加原文件"
+        raise ValueError(hint + " (" + str(len(args.note)) + ")")
+
+
 def arguments(commands) -> None:
     for name in WRITES:
         cmd = commands.add_parser(name)
@@ -175,13 +254,7 @@ def arguments(commands) -> None:
             cmd.add_argument(
                 "--to", dest="owner", required=True, help="接手人邮箱或唯一姓名"
             )
-        cmd.add_argument(
-            "--summary",
-            "--note",
-            dest="note",
-            required=name != "handoff",
-            help="交付摘要",
-        )
+        note_arguments(cmd, "--summary", required=name != "handoff")
         cmd.add_argument("--context", type=Path, help="UTF-8 交接说明文件")
         for key, label in zip(
             DETAILS[1:], ("关键决策", "验证结果", "遗留问题", "下一步")
@@ -198,6 +271,11 @@ def arguments(commands) -> None:
         cmd.add_argument("--notify", action="append")
         cmd.add_argument("--expected", action="append", help="核对任务状态版本，可重复")
     cmd = commands.add_parser("context")
+    cmd.add_argument(
+        "--description",
+        action="store_true",
+        help="仅输出任务初始描述原文，适合重定向到文件",
+    )
     cmd.add_argument(
         "--prompt", action="store_true", help="输出可粘贴给 Agent 的纯文本上下文"
     )
@@ -236,7 +314,7 @@ def attach(event, fields, view, project, operation, git, check) -> list:
             raise ValueError("交付说明每项最多 30000 字符")
         if text.strip():
             check_content(text.encode())
-            info[key] = text.strip()
+            info[key] = text
     if isinstance(fields.get("code_repo"), Path) and raw.get("repository"):
         # This metadata is supplied exclusively by the CLI after local inspection.
         for key in ("repository", "branch", "changed_files", "files_truncated"):

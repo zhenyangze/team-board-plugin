@@ -76,6 +76,12 @@ def clean(value: str, limit: int = 120, *, empty: bool = False) -> str:
     return value.strip()
 
 
+def note_text(value, *, empty=False):
+    clean(value, 30000, empty=empty)
+    # Whitespace is significant in snippets and multiline handoffs.
+    return value if value.strip() else ""
+
+
 def stages_of(values: list) -> list:
     require(
         isinstance(values, list) and 2 <= len(values) <= 12, "项目需要 2 至 12 个阶段"
@@ -712,7 +718,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             receipt["affected"] = event["messages"]
     elif kind == "message":
         require(recipients, "请指定收件人")
-        event.update(note=clean(fields["note"], 30000), to=sorted(recipients))
+        event.update(note=note_text(fields["note"]), to=sorted(recipients))
     elif kind == "assignment-mode":
         project = library.project_for(view, fields["project"])
         library.authorize(project, "role")
@@ -733,7 +739,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
         require(not any(p["name"] == name for p in view["projects"]), "同名项目已存在")
         event.update(name=name, stages=stages_of(fields.get("stages", list(STAGES))))
     else:
-        event["note"] = clean(fields.get("note", ""), 30000, empty=kind == "create")
+        event["note"] = note_text(fields.get("note", ""), empty=kind == "create")
         # Keep automatic field summaries in the activity log without displacing handoffs.
         if (
             kind == "change"
@@ -971,7 +977,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     previous, view["library"], task, fields
                 )
                 delivery.check_content(event["note"].encode())
-                event["note"] = clean(event["note"] + " · " + path, 30000)
+                event["note"] = note_text(event["note"] + " · " + path)
                 event["base_batch"] = fields["batch"]
                 target = original["id"]
                 if operation == "update-file":
@@ -1605,7 +1611,7 @@ def main() -> None:
         if name in ("withdraw", "edit-comment"):
             cmd.add_argument("--version", help="核对当前评论版本")
         if name in ("comment", "edit-comment"):
-            cmd.add_argument("--note", "--text", required=True)
+            delivery.note_arguments(cmd, "--text", required=True)
         if name == "comment":
             cmd.add_argument("--reply-to", help="回复指定评论")
             cmd.add_argument("--file", type=Path, help="同时上传一个本地文件")
@@ -1622,7 +1628,7 @@ def main() -> None:
     for op in ("accept", "claim"):
         quick = commands.add_parser(op)
         quick.add_argument("task")
-        quick.add_argument("--note")
+        delivery.note_arguments(quick)
         if op == "accept":
             quick.add_argument("--assignment", help="核对本次交接编号")
     for read in (show, focus, inbox, commands.choices["library"], get, roles, preview):
@@ -1702,7 +1708,13 @@ def main() -> None:
             )
         if name != "project":
             cmd.add_argument("--notify", action="append", required=name == "message")
-            cmd.add_argument("--note", required=name != "create")
+            delivery.note_arguments(cmd, required=name != "create")
+            if name in ("create", "change"):
+                cmd.add_argument(
+                    "--note-as-attachment",
+                    action="store_true",
+                    help="将正文改为 UTF-8 文本附件，与任务一起提交",
+                )
     for op in bundles.DECISIONS:
         cmd = commands.add_parser(op)
         cmd.add_argument("task")
@@ -1719,7 +1731,7 @@ def main() -> None:
         cmd.add_argument("resource")
         cmd.add_argument("--batch", required=True, help="附件版本编号")
         cmd.add_argument("--expected", action="append", help="核对任务状态版本，可重复")
-        cmd.add_argument("--note")
+        delivery.note_arguments(cmd)
         if op == "update-file":
             cmd.add_argument("--file", dest="files", nargs=1, type=Path, required=True)
     cmd = commands.add_parser("bundle")
@@ -1732,6 +1744,8 @@ def main() -> None:
     delivery.arguments(commands)
     languages.describe(parser, commands, LANG)
     args = parser.parse_args()
+    if hasattr(args, "note"):
+        delivery.read_note(args, LANG)
     if args.command == "update":
         result = updater.run(args.mode or "apply")
         if result.get("error"):
@@ -1806,6 +1820,21 @@ def main() -> None:
         require(not args.output or args.with_files, "指定下载目录时请使用 --with-files")
         head = ref(LOCAL)
         result, view = task_context(head, args.task)
+        if args.description:
+            require(
+                not (args.prompt or args.with_files or args.verify_files),
+                "导出原始描述需单独执行",
+            )
+            description = result["description"]
+            if sys.stdout.isatty():
+                # Do not interpret terminal control sequences from shared notes.
+                description = re.sub(
+                    r"[\x00-\x08\x0b-\x1f\x7f-\x9f]",
+                    lambda m: repr(m[0])[1:-1],
+                    description.replace("\r\n", "\n"),
+                )
+            sys.stdout.buffer.write(description.encode("utf-8"))
+            return
         if args.prompt:
             require(
                 not (args.verify_files or args.with_files),
@@ -1935,11 +1964,12 @@ def main() -> None:
             if args.command in delivery.WRITES
             else {k: v for k, v in vars(args).items() if v is not None}
         )
-        if args.command in ("create", "change", "update-file") and args.files:
+        if args.command in ("create", "change", "update-file") and (
+            args.files or getattr(args, "note_as_attachment", False)
+        ):
             with tempfile.TemporaryDirectory(prefix="team-board-inputs-") as tmp:
-                result = action(
-                    args.command, delivery.capture_inputs(fields, Path(tmp))
-                )
+                fields = delivery.task_inputs(fields, Path(tmp), LANG)
+                result = action(args.command, fields)
         else:
             result = action(args.command, fields)
         result["revision"] = ref(LOCAL)

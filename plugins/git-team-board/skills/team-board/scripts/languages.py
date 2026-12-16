@@ -168,6 +168,8 @@ def describe(parser, commands, lang):
             flag = option.option_strings[0] if option.option_strings else ""
             if flag == "--note" and cmd in ("comment", "edit-comment"):
                 option.help = tr("评论正文，支持 Markdown 和 @邮箱")
+            elif flag == "--note" and "--summary" in option.option_strings:
+                option.help = tr("交付摘要")
             elif flag in labels:
                 option.help = tr(labels[flag])
             elif flag == "-h" and lang == "zh-CN":
