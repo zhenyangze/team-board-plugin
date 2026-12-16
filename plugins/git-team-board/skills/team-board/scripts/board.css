@@ -594,11 +594,30 @@ body[aria-busy] button {
 #toast:empty {
   display: none;
 }
+/* Keep project navigation in the same place across all four views. */
+@media (min-width: 841px) {
+  main:has(#page > .tabs) > header {
+    padding: 12px 22px;
+  }
+  #page:has(> .tabs) {
+    padding: 14px 22px;
+  }
+}
+@media (max-width: 840px) {
+  #page:has(> .tabs) {
+    padding: 10px 12px;
+  }
+}
 .tabs {
-  margin-bottom: 20px;
+  flex: none;
   flex-wrap: wrap;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--edge);
-  padding-bottom: 12px;
+  padding-bottom: 10px;
+}
+.tabs button {
+  font-size: 13px;
+  padding: 6px 10px;
 }
 .tabs small {
   margin-left: auto;
@@ -1127,22 +1146,13 @@ th {
     display: flex;
     flex-direction: column;
   }
-  main:has(.projectBoard) header {
-    padding: 12px 22px;
-  }
 }
 #page.projectBoard {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 14px 22px;
 }
-.projectBoard .tabs {
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-}
-.projectBoard .tabs button,
 .projectBoard .tools :is(input, select),
 .projectHeading button {
   font-size: 13px;
@@ -1274,9 +1284,6 @@ th {
   margin: 5px 0 0;
 }
 @media (max-width: 840px) {
-  #page.projectBoard {
-    padding: 10px 12px;
-  }
   .projectBoard #cards {
     height: 68dvh;
     flex: none;

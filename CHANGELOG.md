@@ -2,6 +2,10 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.19.1 — 2026-12-16
+
+- Keep the project tabs aligned when switching between the board, library, reports and member permissions, including on narrow screens.
+
 ## 1.19.0 — 2026-12-16
 
 - Count Unicode characters and keep oversized drafts intact. Speed up multiline pastes, preserve indentation and offer reversible text attachments before submission.

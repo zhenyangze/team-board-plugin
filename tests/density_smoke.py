@@ -118,6 +118,25 @@ def measure(page, label):
     return sum(stats)
 
 
+def check_project_tabs(page):
+    """Compare every button, including wrapped labels, after content loads."""
+    tabs = page.locator("#page > .tabs")
+    before = None
+    for panel in ("board", "library", "report", "members", "board"):
+        tabs.locator(f'[data-id="{panel}"]').click()
+        tabs.locator(f'.chosen[data-id="{panel}"]').wait_for()
+        if panel == "report":
+            page.locator("#results .totals").wait_for()
+        positions = tabs.evaluate("""bar => [bar, ...bar.querySelectorAll("button")].map(el => {
+          const {x, y, width, height} = el.getBoundingClientRect();
+          return [x, y, width, height];
+        })""")
+        assert len(positions) == 5
+        if before is None:
+            before = positions
+        assert positions == before, (page.viewport_size, panel, before, positions)
+
+
 def check(tmp):
     revision = seed(tmp)
     proc = subprocess.Popen(
@@ -157,6 +176,7 @@ def check(tmp):
             assert page.locator(".density .active").inner_text() == "紧凑"
             assert counts() == [30] * 4
             assert page.locator(".lane .count").all_inner_texts() == ["40"] * 4
+            check_project_tabs(page)
             compact = measure(page, "compact")
             switch("standard")
             standard = measure(page, "standard")
@@ -202,6 +222,7 @@ def check(tmp):
             page.emulate_media(color_scheme="dark")
             measure(page, "compact-dark")
             page.set_viewport_size({"width": 390, "height": 844})
+            check_project_tabs(page)
             assert measure(page, "mobile") >= 2
             page.locator(".lanes").evaluate("l=>l.scrollLeft=l.scrollWidth")
             assert page.locator(".lanes").evaluate("l=>l.scrollLeft>0")

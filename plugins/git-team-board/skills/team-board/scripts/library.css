@@ -19,13 +19,6 @@
     --lib-pdf: #ff9f91;
   }
 }
-#page.libraryPage {
-  padding: 18px 24px;
-}
-.libraryPage .tabs {
-  margin-bottom: 14px;
-  padding-bottom: 10px;
-}
 .libHeading h1 {
   font-size: 23px;
 }
@@ -278,9 +271,6 @@
   #browserFiles {
     flex: 1;
   }
-  main:has(.libraryPage) header {
-    padding: 12px 24px;
-  }
   #browserFiles .libTable {
     display: flex;
     flex-direction: column;
@@ -309,9 +299,6 @@
   }
 }
 @media (max-width: 620px) {
-  #page.libraryPage {
-    padding: 12px;
-  }
   .libTools {
     gap: 6px;
   }
