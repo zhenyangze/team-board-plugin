@@ -271,7 +271,16 @@ team-board context TID --with-files --output ./delivery-copy
 
 With more than six projects, type a project name in the sidebar and press Enter to open the first match. Star projects to pin them on this device for the current connection. The five most recently opened projects in this session follow the pinned ones. On narrow screens, expand **Team projects** to switch projects.
 
-Inbox and archive lists load 30 entries at a time. Search includes entries beyond the loaded page. Each column of My Tasks loads independently.
+Inbox and archive lists load 30 entries at a time. Search includes entries beyond the loaded page. Select a notification title to open its task or comment. Select the message preview to read the full text. The dot marks unread messages.
+
+**My tasks** shares the project board's Compact or Standard setting. Each column loads and scrolls independently. The first stage maps to Open, recognized review stages to In review, and other intermediate stages to In progress. Done uses the project completion rules. The card keeps the project and original stage. On narrow screens, select a stage above the cards to jump to its column.
+
+<details>
+<summary>View My tasks across projects</summary>
+
+![My tasks in four columns](docs/screenshots/en/mine.png)
+
+</details>
 
 Search **Inbox** by project, sender, title, task ID, or summary. **Mark visible as read** affects only the loaded, filtered messages. The CLI can mark up to 10,000 unarchived messages for a project in one call. Standalone messages have no project. Read receipts and personal archive choices sync through Git.
 
@@ -347,7 +356,7 @@ team-board react TID CID 👍 --remove
 team-board withdraw TID CID --version VERSION
 ```
 
-- **Notifications** go to the creator, assignee, reply recipient, and mentioned members, excluding the sender. Edits notify newly mentioned people only. Reactions and withdrawals send no notifications. Select **View comment** in the inbox to locate the current entry.
+- **Notifications** go to the creator, assignee, reply recipient, and mentioned members, excluding the sender. Edits notify newly mentioned people only. Reactions and withdrawals send no notifications. Select a comment notification title in the inbox to locate the current entry.
 - **Handoffs** preserve formal progress updates. Discussion does not replace the latest handoff summary. **Activity** records who did what and when.
 - **Editing and withdrawal** are author-only. Run `comments TID` before each change and use the current `version` for `VERSION` to detect intervening edits. Viewers and archived tasks have read-only discussions. Withdrawal hides the text and attachment links from the thread. Git history retains the original content, and files remain in the library.
 

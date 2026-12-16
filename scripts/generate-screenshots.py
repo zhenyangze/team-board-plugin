@@ -451,7 +451,7 @@ def capture(browser, tmp, locale):
         assert heading == ("发布检查清单" if locale == "zh-CN" else "Release checklist")
         snap("preview")
         click("#closePreview")
-        for key in ("focus", "inbox"):
+        for key in ("focus", "mine", "inbox"):
             nav(key)
             snap(key)
         page.close()

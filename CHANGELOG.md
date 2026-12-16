@@ -2,6 +2,11 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.20.1 — 2026-12-16
+
+- Show compact inbox rows with links to tasks, comments and full messages. Keep read and archive controls on each row.
+- Split My tasks into Open, In progress, In review and Done. Share the project board density setting, keep independent scrolling and add stage shortcuts on narrow screens.
+
 ## 1.20.0 — 2026-12-16
 
 - Make assignments and transfers effective immediately, including previous unanswered requests. Preserve stages, unread messages and historical receipts. Focus now uses `incoming` for work assigned by others in the first stage. The `waiting` filter has been removed.
