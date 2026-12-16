@@ -264,6 +264,7 @@ function refreshWorkspace(detail, kind) {
     current = task(w.card.id),
     p = project(w.card.project);
   Object.assign(w, detail);
+  w.records = new Map(w.history.map((e) => [e.id, e]));
   w.batchIndex = new Map(w.batches.map((b) => [b.id, b]));
   w.batchNotes = new Map(w.history.map((e) => [e.id, e.note]));
   w.canWrite = !!current && !current.archived && writable(p);
@@ -414,6 +415,27 @@ function treeMarkup(root) {
     rows.join("") + (stack.length ? actionButton("more", t("加载更多")) : "")
   );
 }
+function textChange(e) {
+  if (e.kind !== "create" && !("title" in e || "description" in e)) return "";
+  return `<details class="textChange" data-event="${esc(e.id)}"><summary>${t(e.kind === "create" ? "新建任务" : "编辑任务")} · ${esc(e.title || t("任务描述"))}</summary></details>`;
+}
+// Render a historical description only when its entry is expanded.
+space.addEventListener(
+  "toggle",
+  (event) => {
+    const box = event.target;
+    if (!box.matches(".textChange") || !box.open || box.childElementCount > 1)
+      return;
+    const e = workspace?.records.get(box.dataset.event);
+    if (!e) return;
+    const description = e.kind === "create" ? e.note : e.description;
+    box.insertAdjacentHTML(
+      "beforeend",
+      `<div>${e.kind === "change" ? `<small>${esc(e.note)}</small>` : ""}${description === undefined ? "" : description ? markdown(description) : `<small>${t("已清空描述")}</small>`}</div>`,
+    );
+  },
+  true,
+);
 function recordMarkup(e) {
   const p = project(workspace.card.project);
   const action =
@@ -428,7 +450,7 @@ function recordMarkup(e) {
     ? esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || t("待认领"))
     : "";
   return `<div class="record"><small>${esc(e.author)} · ${esc(e.by)} · ${when(e)}</small>
-    <div>${t(action)} ${state}</div>${workspace.tab === "log" ? "" : `<small>${esc(describePlan(e))}</small>${markdown(e.note)}${deliveryMarkup(e)}`}</div>`;
+    <div>${t(action)} ${state}</div>${workspace.tab === "log" ? textChange(e) : `<small>${esc(describePlan(e))}</small>${markdown(e.note)}${deliveryMarkup(e)}`}</div>`;
 }
 function selectTab(tab) {
   workspace.tab = tab;

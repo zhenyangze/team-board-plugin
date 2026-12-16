@@ -24,7 +24,6 @@ function taskControls(card, p) {
   if (card.conflict)
     return handoff + (edit ? taskButton("merge", "核对冲突", "primary") : "");
   const menu = [
-    active ? taskButton("properties", "编辑属性") : "",
     active && card.stage === workspace.workflow.review
       ? taskButton("return", "退回修改")
       : "",
@@ -128,10 +127,81 @@ function taskExcerpt(text) {
   return `<details class="longNote"><summary><span>${esc(first)}…</span><b>${t("展开全文")}</b><b>${t("收起全文")}</b></summary>${markdown(text)}</details>`;
 }
 
+// Resolve only the active branches. Descriptions never travel in list rows.
+function branchText(head) {
+  const first = workspace.history[0],
+    events = workspace.records;
+  return {
+    title: events.get(head.title_revision)?.title ?? first.title,
+    description:
+      events.get(head.description_revision)?.description ?? first.note,
+  };
+}
+function taskDescription(card, p) {
+  const editable = taskRights(card, p).active;
+  const head = card.heads.at(-1);
+  const current = branchText(head);
+  const revised = card.heads.some(
+    (h) => h.title_revision || h.description_revision,
+  );
+  if (!editable && !revised && !current.description) return "";
+  const label =
+    workspace.batches.length > 1 && !head.description_revision
+      ? "初始描述"
+      : "任务描述";
+  return `<div class="readSection taskDescription"><div class="between">
+    <h3>${t(label)}</h3><div class="row">
+    ${revised ? btn("taskTab", t("修改记录"), "log", "plain") : ""}
+    ${editable ? taskButton("properties", "编辑任务", "editTask") : ""}
+    </div></div>${current.description ? taskExcerpt(current.description) : ""}</div>`;
+}
+function textEditor(choices) {
+  const chooser =
+    choices.length > 1
+      ? `<label>${t("选择要保留的版本")}<select required id="textChoice">
+    ${opt("", t("选择要保留的版本"), "")}${choices.map((v, i) => opt(i, workspace.card.heads[i].author + " · " + workspace.card.heads[i].id.slice(0, 8) + " · " + v.title, "")).join("")}
+    </select></label><small>${t("核对并编辑合并后的内容")}</small>`
+      : "";
+  return (
+    chooser +
+    input(t("任务标题"), "title", "", "required") +
+    `<label>${t("背景与验收标准")}<textarea name="description" rows="6"></textarea></label>`
+  );
+}
+function initTextEditor(choices) {
+  $(".taskEdit").addEventListener("input", () => {
+    if ($("#error").textContent === t("任务内容没有变化"))
+      $("#error").textContent = "";
+  });
+  const title = $("#fields input[name=title]"),
+    description = $("#fields textarea[name=description]");
+  const fill = ({ title: name, description: text }) => {
+    title.value = name;
+    description.value = text;
+    for (const field of [title, description])
+      field.dispatchEvent(new Event("input"));
+  };
+  const choice = $("#textChoice");
+  if (choice) {
+    title.readOnly = description.readOnly = true;
+    choice.onchange = () => {
+      title.readOnly = description.readOnly = !choice.value;
+      if (choice.value) fill(choices[Number(choice.value)]);
+    };
+  } else {
+    fill(choices[0]);
+    // Compare with the values displayed by the browser, including normalized
+    // line endings. A title-only edit must leave a CLI-created CRLF note alone.
+    workspace.originalText = {
+      title: title.value,
+      description: description.value,
+    };
+  }
+}
 function drawTaskSummary() {
   const { card, history, batches } = workspace,
     p = project(card.project);
-  const initial = history[0]?.note;
+  $("#heading").textContent = card.title;
   const latest = history.findLast(
     (e) =>
       e.kind !== "create" &&
@@ -147,7 +217,7 @@ function drawTaskSummary() {
       <small title="#${card.id}">${esc(p.name)}　/　#${card.id.slice(0, 8)}</small>${copyButton(card.id, true)}
     </div>
     ${taskMeta(card, p)}${attention(card, p)}
-    ${initial ? `<div class="readSection"><h3>${t(batches.length > 1 ? "初始描述" : "任务描述")}</h3>${taskExcerpt(initial)}</div>` : ""}
+    ${taskDescription(card, p)}
     ${batches.length ? `<div class="readSection" id="versionBox"><h3>${t("附件版本")}</h3>${versionPanel(card, batches, latest)}</div>` : ""}
     ${
       latest
@@ -221,7 +291,7 @@ function taskAction(mode) {
   };
   const stage = preferred[mode] || card.stage;
   const headings = {
-    properties: "编辑属性",
+    properties: "编辑任务",
     owner: "负责人",
     priority: "优先级",
     due: "截止日期",
@@ -235,6 +305,15 @@ function taskAction(mode) {
     merge: "核对冲突",
     handoff: "追加交接",
   };
+  const editing = mode === "properties";
+  const choices = editing || mode === "merge" ? card.heads.map(branchText) : [];
+  const mergeText =
+    mode === "merge" &&
+    choices.some(
+      (v) =>
+        v.title !== choices[0].title ||
+        v.description !== choices[0].description,
+    );
   const transition = [
     "start",
     "progress",
@@ -276,10 +355,11 @@ function taskAction(mode) {
     <input type="hidden" name="task" value="${card.id}">
     <div class="between"><h3>${t(headings[mode])}</h3>${copyButton(card.id, true)}</div>
     ${mode === "merge" ? attention(card, p) : ""}
-    ${transition ? stageField : ""}
+    ${editing || mergeText ? textEditor(editing ? choices.slice(-1) : choices) : ""}
+    ${transition || editing ? stageField : ""}
     ${mode === "owner" || mode === "properties" || mode === "merge" ? ownerField : ""}
     ${plan ? planForm(card, mode) : ""}
-    ${note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
+    ${editing ? note(t("修改说明（选填）"), false) + `<small>${t("保存后将通知任务创建者和负责人")}</small>` : note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
     ${delivery ? deliveryForm() : ""}
     ${extra && active ? `<details class="editFold"><summary>${t("指定接手人")}</summary>${ownerField}</details>` : ""}
     ${extra ? `<details class="editFold"><summary>${t("更多选项")}</summary>${btn("outline", t("插入交接提纲"), "", "plain outline")}${notify()}<small>${t("仓库成员可读。自动通知任务创建者和相关负责人。")}</small></details>` : ""}
@@ -308,11 +388,13 @@ function taskAction(mode) {
   if (plan) setupPickers(p, card);
   if (delivery) initDelivery();
   enhanceEditor(kind);
+  if (editing || mergeText)
+    initTextEditor(editing ? choices.slice(-1) : choices);
   $("#fields").scrollTop = 0;
   const focus = transition
     ? "stage"
-    : mode === "properties"
-      ? "owner"
+    : editing
+      ? "title"
       : plan || mode === "owner"
         ? mode
         : "note";
@@ -322,7 +404,15 @@ function taskAction(mode) {
 function taskSubmission(kind, fields, evidence) {
   const card = workspace.card,
     mode = workspace.editMode;
+  if (mode === "properties") {
+    fields.title = fields.title.trim();
+    for (const key of ["title", "description"]) {
+      if (fields[key] === workspace.originalText[key]) delete fields[key];
+    }
+  }
   const changes = [
+    "title",
+    "description",
     "stage",
     "owner",
     "priority",
@@ -338,12 +428,18 @@ function taskSubmission(kind, fields, evidence) {
   if (mode === "handoff" && (changes.length || evidence)) kind = "change";
   if (kind !== "change" || mode === "merge") return kind;
   if (!changes.length && !evidence) {
+    if (mode === "properties") {
+      $("#error").textContent = t("任务内容没有变化");
+      return null;
+    }
     if (fields.note?.trim()) return "note";
     $("#error").textContent = t("请修改任务或填写进展说明");
     return null;
   }
   if (!fields.note?.trim()) {
     const labels = {
+      title: "任务标题",
+      description: "任务描述",
       owner: "负责人",
       stage: "进度阶段",
       priority: "优先级",

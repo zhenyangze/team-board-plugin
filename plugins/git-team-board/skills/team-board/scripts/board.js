@@ -980,6 +980,7 @@ $("form").onsubmit = (e) => {
   }
   const claim =
     kind === "change" &&
+    !("title" in fields || "description" in fields) &&
     !task(fields.task)?.owner &&
     fields.owner === data.me &&
     !task(fields.task)?.conflict;

@@ -325,23 +325,49 @@
   padding: 16px 20px 10px;
   margin: 0;
 }
-#fields:has(input[name="title"]) {
+#fields:has(> label > input[name="title"]) {
   overflow: auto;
   padding: 0 20px 12px;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
 }
-#fields:has(input[name="title"]) > label:first-of-type {
+#fields:has(> label > input[name="title"]) > label:first-of-type {
   margin-top: 5px;
 }
-#fields:has(input[name="title"]) ~ #actions {
+#fields:has(> label > input[name="title"]) ~ #actions {
   flex-shrink: 0;
   border-top: 1px solid var(--edge);
   margin: 0;
   padding: 12px 20px;
 }
-#fields:has(input[name="title"]) ~ #error:not(:empty) {
+#fields:has(> label > input[name="title"]) ~ #error:not(:empty) {
   padding: 0 20px;
   max-height: 12dvh;
   overflow: auto;
+}
+
+.taskDescription .between,
+.taskDescription .row {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.taskDescription .editTask {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--edge);
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.taskEdit textarea[name="description"] {
+  font: inherit;
+  line-height: 1.65;
+  min-height: 130px;
+}
+.textChange {
+  margin-top: 6px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.textChange summary {
+  cursor: pointer;
 }

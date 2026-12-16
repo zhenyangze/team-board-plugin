@@ -106,7 +106,7 @@ function enhanceEditor(kind) {
     );
   }
   for (const field of document.querySelectorAll(
-    "#fields input[name=title], #fields textarea[name=note], #fields textarea[data-evidence]",
+    "#fields input[name=title], #fields textarea[name=note], #fields textarea[name=description], #fields textarea[data-evidence]",
   ))
     watchText(field);
 }
@@ -340,7 +340,9 @@ function watchText(field) {
     const n = Array.from(text).length;
     const over = n > limit;
     count.textContent = `${n} / ${limit}`;
-    count.hidden = n < limit * 0.8 && (title || field.name !== "note");
+    count.hidden =
+      n < limit * 0.8 &&
+      (title || !["note", "description"].includes(field.name));
     undo.hidden = !paste;
     const outline = bar.querySelector(".outline");
     if (outline) outline.hidden = !!paste || over;
