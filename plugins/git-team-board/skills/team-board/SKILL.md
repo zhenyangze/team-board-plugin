@@ -11,6 +11,8 @@ Reply in the user's language. Use that language for new task titles, description
 
 Use the absolute path to this skill's `scripts/board.py`. In this guide, `team-board` means `python3 -B "<absolute skill directory>/scripts/board.py"`. Run it from any directory. Use only the plugin's configured repository, branch, and identity. Never infer them from the current project or run Git commands in the user's checkout to operate the board.
 
+For multiline text, code or shell metacharacters, use `--note-file PATH` or `--note-stdin` instead of interpolating user text into shell commands. Use UTF-8 and preserve indentation. Inline notes allow 30,000 characters. Do not truncate or silently upload oversized text. When the user wants the full text attached, `create` and `change` accept `--note-as-attachment` with the note source. Prefer `--file PATH` with a short note for named files. Read the initial description alone with `context TID --description` redirected to a file. Check later handoffs and versions before acting.
+
 ## Connect and inspect
 
 - To open the board, run `team-board serve`, keep the process running, and give the user the complete local URL from stdout. The URL contains a session token. Keep it out of board records, logs, and handoffs. Users operating their own terminal can run `team-board ui`.

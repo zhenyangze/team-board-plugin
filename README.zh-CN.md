@@ -200,6 +200,21 @@ team-board sync   # 手动补传或立即检查更新
 
 另有 `team-board serve` 只打印本机界面链接。各子命令支持 --help。数据命令输出 JSON。show 和 inbox 默认先拉取，可用 --cached 仅读缓存。写入后检查 synced，false 表示已保存但远端未确认，重试 sync 即可，勿重复创建。显式 sync 失败返回非零。个人设置在 ~/.config/git-team-board/settings.json，同目录存放按连接隔离的裸仓库。可用 GIT_TEAM_BOARD_HOME 指定独立配置目录。切换电脑前先推送。
 
+## 粘贴代码与长文本
+
+标题最多 120 个字符，正文最多 30,000 个字符。超限时可继续编辑。新建任务或追加交接时，可点「转为附件」，确认后再保存。刚粘贴的大段内容会单独转成文本附件，原有说明保留。继续编辑后再转换则使用整段正文。保存前可撤销。代码块用三反引号包围，首行可标注 `js`、`ts`、`json` 或 `python`。展开后可滚动、复制，HTML 按文本显示。
+
+命令行将 `PID` 和 `TID` 换成项目和任务编号。以下示例分别演示从文件建单、从标准输入评论、长日志转附件和导出初始描述。
+
+```sh
+team-board create PID "Checkout" --note-file spec.md
+team-board comment TID --note-stdin < review.md
+team-board create PID "Build log" --note-file build.log --note-as-attachment
+team-board context TID --description > original.md
+```
+
+`--note`、`--note-file PATH`、`--note-stdin` 三选一。文件和管道使用 UTF-8，保留缩进与换行。`--note-file -` 等同于 `--note-stdin`，交互输入时在新行按 Ctrl+D 结束。超限时命令失败，仓库不会写入部分内容。`create` 和 `change` 可以显式加 `--note-as-attachment`，将全文作为 `task-description.txt` 与任务一次提交。需要原文件名时用 `--file PATH` 并另写简短说明。单文件上限 20 MiB。`context TID --description` 只输出初始描述，附件另用 `download` 下载。提交前请检查正文和附件中是否含有敏感信息。
+
 ## 创建任务时附上图片和文件
 
 在会话里粘贴截图、添加文件，然后告诉 Codex **「把侧栏高度问题分配给小林，把截图和测试计划附到任务中。」** Skill 会在建单时上传原件，随后核对关联资料编号。网页新建任务或子任务时，也可在「任务附件」一次选择多个文件。在卡片的「关联资料」中可预览和下载。

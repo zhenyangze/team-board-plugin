@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.19.0 — 2026-12-16
+
+- Count Unicode characters and keep oversized drafts intact. Speed up multiline pastes, preserve indentation and offer reversible text attachments before submission.
+- Keep task creation controls visible, bound code scrolling, and add local highlighting and copying of fenced code.
+- Read notes via `--note-file` or `--note-stdin`, opt into `--note-as-attachment` for create and change, and export the original task description with `context TID --description`.
+
 ## 1.18.0 — 2026-12-15
 
 - Mark only the unread messages in the loaded, filtered list. Keep the remaining messages unread, including when the first page contains a mix of read and unread messages.

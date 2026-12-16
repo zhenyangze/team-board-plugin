@@ -94,6 +94,21 @@ Each board write commits locally and immediately tries to push all pending chang
 
 `show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks. Sync before changing computers.
 
+## Code and long descriptions
+
+Task titles allow 120 characters and notes allow 30,000. Edit oversized drafts or select **Convert to attachment** when creating a task or adding a handoff. Immediately after a large paste, conversion keeps the surrounding description. After editing, conversion uses the whole note. You can undo before saving. Wrap code in triple backticks and optionally specify `js`, `ts`, `json` or `python` on the opening line. Code blocks scroll independently and include a copy button. HTML stays inert.
+
+Replace `PID` and `TID` with project and task IDs. Each example runs independently.
+
+```sh
+team-board create PID "Checkout" --note-file spec.md
+team-board comment TID --note-stdin < review.md
+team-board create PID "Build log" --note-file build.log --note-as-attachment
+team-board context TID --description > original.md
+```
+
+Choose one of `--note`, `--note-file PATH` or `--note-stdin`. Both file and stdin inputs preserve UTF-8 indentation and line breaks. `--note-file -` also reads stdin. In a terminal, press Ctrl+D on a new line to finish. Oversized notes fail before writing. On `create` and `change`, opt into `--note-as-attachment` to save the text as `task-description.txt` in the same commit. To keep the original filename, use `--file PATH` with a separate short note. Each file can be up to 20 MiB. `context TID --description` outputs the initial description only. Use `download` for attachments. Check shared content for sensitive data before submission.
+
 ## Create tasks with screenshots and files
 
 Attach the files in chat and tell Codex **“Assign the sidebar bug to Lin. Attach this screenshot and the test plan to the task.”** The skill uses the original task inputs and checks their resource IDs after creation. In the UI, select one or more files in **Task attachments** when creating a task or subtask. Open **Linked resources** on the card to preview and download them.
