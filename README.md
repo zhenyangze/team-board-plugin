@@ -92,7 +92,7 @@ team-board sync
 
 Each board write commits locally and immediately tries to push all pending changes for that connection. Check `synced` in the response. If it is `false`, your work is saved locally. Check access and connectivity, then run `team-board sync` once. Repeating the original command could create a duplicate. An explicit sync exits with a nonzero status on failure.
 
-`show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks. Sync before changing computers.
+`show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks unless you enabled the background listener. Sync before changing computers.
 
 ## Edit a task and inspect previous versions
 
@@ -204,7 +204,7 @@ Click the assignee, due date or priority to edit just that field. Use **Edit tas
 
 When assigning work, search by name or email, check the address, then click a result or use the arrow keys and Enter. Confirm an unknown address with **Use this new email**. Viewers cannot receive new assignments. **Insert handoff outline** adds sections for results, checks, resources, open issues, and next steps. You can append notes even after completion.
 
-Assignment and reassignment take effect immediately. Transfers preserve the current stage and inbox read status. Older requests also take effect without creating receipts. With the web UI closed, messages remain in the Git inbox. Use `team-board inbox --unread` to check them. There is no background notification service.
+Assignment and reassignment take effect immediately. Transfers preserve the current stage and inbox read status. Older requests also take effect without creating receipts. With the web UI closed, messages remain in the Git inbox. Use `team-board inbox --unread` to check them.
 
 <details>
 <summary>View an assigned task</summary>
@@ -270,6 +270,26 @@ team-board context TID --with-files --output ./delivery-copy
 ## Inbox and archives
 
 With more than six projects, type a project name in the sidebar and press Enter to open the first match. Star projects to pin them on this device for the current connection. The five most recently opened projects in this session follow the pinned ones. On narrow screens, expand **Team projects** to switch projects.
+
+### New message alerts
+
+Open **Inbox → Alert settings**. Only in-app banners are on by default. Click a single banner to open the relevant task, comment or direct message. A batch opens the inbox. Banners wait until the editor closes. Opening an alert preserves the unread state. The first successful check skips existing messages. Windows and the listener share a cursor on this device for this connection.
+
+- Desktop alerts show counts only. With the page visible, enabled in-app banners take precedence. Hidden tabs may be suspended by the browser. Use **Test desktop alert** to check permissions. Sound is optional.
+- Background checks enable desktop alerts and start a separate local process. It pulls about every 30 seconds after the page closes and never pushes changes. Disable it or switch connections to stop it. No login service is installed. After reboot, sync the UI or run `team-board alerts --background on` to resume. Check `running` in the CLI output.
+- Quiet hours use local time at each check and can span midnight. Filters and quiet hours preserve all messages. Preferences and the cursor stay outside shared Git history. Turn off desktop alerts separately if desired.
+- Desktop delivery depends on the OS session and permissions. The adapters use macOS system tools, Linux `notify-send` and `canberra-gtk-play`, or `powershell.exe` from WSL on Windows.
+
+```sh
+team-board alerts
+team-board alerts --background on
+team-board alerts --quiet 22:00-08:00 --types direct mention assignment
+team-board alerts --test
+team-board alerts --quiet off --types direct mention assignment comment update
+team-board alerts --background off --desktop off --sound off
+```
+
+### Message list
 
 Inbox and archive lists load 30 entries at a time. Search includes entries beyond the loaded page. Select a notification title to open its task or comment. Select the message preview to read the full text. The dot marks unread messages.
 

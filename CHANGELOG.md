@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.21.0 — 2026-12-16
+
+- Show new Git inbox messages in the board. Open a task, comment or direct message from a single banner, or open the inbox for a batch.
+- Add device-specific quiet hours, category filters, optional count-only desktop alerts, sound and background checks. Use Inbox → Alert settings or `team-board alerts`.
+- Deduplicate across windows on the same connection. Ignore historical messages on the first successful check and keep read receipts independent.
+
 ## 1.20.1 — 2026-12-16
 
 - Show compact inbox rows with links to tasks, comments and full messages. Keep read and archive controls on each row.

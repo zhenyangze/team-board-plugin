@@ -129,6 +129,8 @@ Check `completed`, `blocked_by`, `children`, `relation_issue`, `conflict`, and `
 
 ## Inbox and archives
 
+- Check device-only notification settings with `team-board alerts`. The default is in-app banners. For requested changes, use `--in-app on|off`, `--desktop on|off`, `--sound on|off`, `--quiet 22:00-08:00|off` or `--types direct mention assignment comment update` with the selected types. `--background on` enables desktop alerts and starts a local pull-only watcher that continues after the browser closes. `--background off` stops it without changing desktop preferences. `--test` requests a real local system notification. These options never change Git receipts.
+
 - Check `team-board inbox --unread [--project PID]`. Only send messages or mark them read on an explicit request. Use `team-board message --notify EMAIL --note TEXT` and `team-board read MID`. Repeat `--notify` for additional authorized recipients on supported commands. Use `team-board read all --project PID` only for an explicitly requested bulk action.
 - Use `team-board file MID`, `team-board inbox --archived`, and `team-board unfile MID` for the user's personal message archive.
 - Review `archive_impact` before `team-board archive TID --note REASON`. Explain which tasks will remain blocked. Use `--allow-blocking` only if the user explicitly accepts that outcome. Use `team-board show --archived` to find archived tasks and `team-board restore TID --note REASON` to restore one.
