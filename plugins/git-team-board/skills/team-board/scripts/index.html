@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/library.css" />
     <link rel="stylesheet" href="/task-detail.css" />
     <link rel="stylesheet" href="/directory.css" />
+    <link rel="stylesheet" href="/alerts.css" />
     <script src="/directory.js" defer></script>
     <script src="/board.js" defer></script>
     <script src="/library.js" defer></script>
@@ -21,6 +22,7 @@
     <script src="/markdown.js" defer></script>
     <script src="/discussion.js" defer></script>
     <script src="/task-detail.js" defer></script>
+    <script src="/alerts.js" defer></script>
   </head>
   <body>
     <aside>
@@ -75,6 +77,8 @@
       <textarea readonly rows="12" aria-labelledby="copyInfo"></textarea>
       <button type="button" class="primary"></button>
     </dialog>
+    <dialog id="alertSettings" aria-labelledby="alertHeading"></dialog>
+    <div id="inboxAlert" role="status" hidden></div>
     <div id="toast" role="status"></div>
   </body>
 </html>

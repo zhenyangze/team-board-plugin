@@ -98,7 +98,12 @@ function showSync(synced, message = "") {
 }
 async function sync(manual) {
   if (!data?.me) return configure();
-  if (polling || busy || (!manual && document.hidden)) return schedule();
+  if (polling || busy) return schedule();
+  if (!manual && document.hidden) {
+    if (desktopPolling) await checkHiddenAlerts();
+    return schedule(document.hidden ? 30000 : 0);
+  }
+  const connection = data.connection;
   const start = generation,
     archive = view === "archive";
   polling = true;
@@ -112,6 +117,8 @@ async function sync(manual) {
       body: JSON.stringify({
         kind: "sync",
         today: data.today,
+        alerts: "visible",
+        lang: locale,
         density: data.density,
         connection: data.connection,
         revision: data.revision,
@@ -120,6 +127,7 @@ async function sync(manual) {
       }),
     });
     const result = await response.json();
+    receiveNotice(result.alerts, connection);
     if (generation !== start || busy || archive !== (view === "archive"))
       return;
     if (result.error || !response.ok)
@@ -180,7 +188,7 @@ dialog.addEventListener("close", () => {
   if (!dialog.open) resetWorkspace();
   if (!busy && $("#status").textContent.includes(ui("收到更新"))) schedule(0);
 });
-async function api(kind, fields = {}) {
+async function api(kind, fields = {}, notice = null) {
   if (busy) return;
   busy = true;
   generation++;
@@ -262,7 +270,8 @@ async function api(kind, fields = {}) {
       return;
     }
     if (kind === "mail") {
-      const message = data.inbox.find((row) => row.id === fields.message);
+      const message =
+        notice || data.inbox.find((row) => row.id === fields.message);
       const byline = message
         ? [message.author, message.by, when(message)].join(" · ")
         : "";
@@ -278,6 +287,8 @@ async function api(kind, fields = {}) {
     if (data && data.connection !== result.board.connection) {
       view = "";
       query = filter = "";
+      clearNotice();
+      desktopPolling = false;
       resetCollaboration();
     }
     data = result.board;
@@ -309,6 +320,7 @@ async function api(kind, fields = {}) {
     else toast(serverMessage(e.message));
   } finally {
     busy = false;
+    if (pendingNotice && alertBox.hidden) presentNotice();
     if (!pendingList) document.body.removeAttribute("aria-busy");
   }
 }
@@ -1061,6 +1073,9 @@ document.addEventListener("click", (e) => {
     case "archivedTask":
       if (leaveDraft()) openArchivedTask(id);
       break;
+    case "alerts":
+      configureAlerts();
+      break;
     case "configure":
       configure();
       break;
@@ -1068,6 +1083,7 @@ document.addEventListener("click", (e) => {
       api("pin", { project: id, pinned: !data.pins.includes(id) });
       break;
     case "view":
+      if (id === "inbox") clearNotice();
       if (project(id)) {
         recent = [id, ...recent.filter((k) => k !== id)].slice(0, 5);
         projectQuery = "";

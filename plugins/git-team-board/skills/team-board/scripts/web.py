@@ -7,6 +7,7 @@ import json
 import shutil
 from datetime import date
 import secrets
+import alerts
 import prototypes
 import languages
 import library
@@ -39,6 +40,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/preview.js": ("preview.js", "text/javascript"),
         "/directory.css": ("directory.css", "text/css"),
         "/directory.js": ("directory.js", "text/javascript"),
+        "/alerts.js": ("alerts.js", "text/javascript"),
+        "/alerts.css": ("alerts.css", "text/css"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
@@ -133,6 +136,11 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                     and size > 500000
                 ):
                     return self.send_error(413)
+                if kind == "alert-test":
+                    alerts.native(
+                        1, True, bool(payload.get("sound")), payload.get("lang")
+                    )
+                    return self.send(b"{}")
                 if kind == "plugin-update":
                     # Keep GitHub checks out of the board transaction and its lock.
                     if not updater.managed() and payload["mode"] == "status":
@@ -176,7 +184,15 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         result["prototype"] = sessions.add(
                             manifest, payload["connection"]
                         )
-                    if kind in ("report", "preview", "density", "brief", "pin"):
+                    if kind in (
+                        "report",
+                        "preview",
+                        "density",
+                        "brief",
+                        "pin",
+                        "alerts",
+                        "watch-alerts",
+                    ):
                         self.send(json.dumps(result).encode())
                         return
                     if kind == "download":

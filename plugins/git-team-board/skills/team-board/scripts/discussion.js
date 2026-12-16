@@ -23,8 +23,10 @@ const operations = {
 const actionButton = (action, label, id = "", cls = "") =>
   `<button type="button" data-disc="${action}" data-key="${esc(id)}" class="${cls}">${esc(label)}</button>`;
 
-async function openComment(id) {
-  const message = data.inbox.find((row) => row.id === id);
+async function openComment(
+  id,
+  message = data.inbox.find((row) => row.id === id),
+) {
   if (!message) return;
   if (message.task_archived) await openArchivedTask(message.task);
   else await api("detail", { task: message.task });

@@ -212,7 +212,7 @@ async function openArchivedTask(id) {
 }
 function inbox() {
   $("#page").innerHTML =
-    `<div class="between"><h1>${t("收件箱")}</h1>${btn("message", t("发消息"), "", "primary")}</div>
+    `<div class="between"><h1>${t("收件箱")}</h1><div class="row">${btn("alerts", t("提醒设置"))}${btn("message", t("发消息"), "", "primary")}</div></div>
     <div class="summary">${t("仅显示发给")} ${esc(data.me)} ${t("的消息。仓库读者可查看全部记录。")}</div>
     <div class="row tools mailTools">${projectFilter("mailProject", mailProject)}
     <input type="search" id="mailSearch" aria-label="${t("搜索发件人、任务或摘要")}" placeholder="${t("搜索发件人、任务或摘要")}" value="${esc(mailQuery)}">
