@@ -726,5 +726,15 @@
   "结束时间": "End time",
   "仅此设备和当前连接生效。静音期间的消息保留在收件箱。": "Only on this device and connection. Muted messages stay in the inbox.",
   "已请求测试通知，如未显示请检查系统权限。": "Test alert requested. If it did not appear, check OS permissions.",
-  "提醒设置已保存": "Alert settings saved"
+  "提醒设置已保存": "Alert settings saved",
+  "拖入文件或点击选择": "Drop files or click to browse",
+  "创建时上传，合计最多 20 MiB。仓库成员可见，请排除私密文件。": "Uploaded on creation · 20 MiB total. Repository members can read the files. Exclude private files.",
+  "松开以添加任务附件": "Drop to attach files",
+  "移除附件": "Remove attachment",
+  "已跳过同路径文件。要替换，请先移除原附件。": "Skipped duplicate paths. Remove an existing file first to replace it.",
+  "正在读取文件夹…": "Reading folder…",
+  "没有可添加的文件": "No files to add",
+  "附件合计超过 20 MiB，本次未添加。": "Over 20 MiB total. This selection was not added.",
+  "文件夹读取失败，请使用「附加文件夹」。": "Could not read the folder. Use Add folder instead.",
+  "文件数量": "Files"
 }

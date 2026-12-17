@@ -371,3 +371,89 @@
 .textChange summary {
   cursor: pointer;
 }
+
+/* New task attachments share one queue across drops and picker selections. */
+#deliveryPanel.taskDrop {
+  padding: 0;
+  border: none;
+  background: none;
+}
+.taskDrop .between {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.taskDrop .dropTarget {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 7px 0;
+  border: 1px dashed var(--green);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--green) 5%, transparent);
+}
+.taskDrop .dropTarget button {
+  color: var(--green);
+  font-size: 13px;
+  padding: 12px 10px;
+  text-align: center;
+}
+.taskDrop #chooseFiles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  white-space: normal;
+}
+.taskDrop #chooseFolder {
+  flex: 1 0 auto;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dropTarget svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  flex-shrink: 0;
+}
+.taskDrop #deliveryNames {
+  max-height: min(130px, 20dvh);
+  overscroll-behavior: contain;
+}
+.taskDrop #deliveryNames > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: inherit;
+  border-bottom: 1px solid var(--edge);
+}
+.taskDrop #deliveryNames span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.taskDrop #deliveryNames small {
+  white-space: nowrap;
+}
+.taskDrop #dropStatus:not(:empty) {
+  display: block;
+  margin: 6px 0;
+  color: var(--green);
+}
+.dropOverlay:not([hidden]) {
+  position: absolute;
+  inset: 8px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border-radius: 12px;
+  border: 2px dashed var(--green);
+  background: color-mix(in srgb, var(--tools-bg, #fff) 92%, transparent);
+  color: var(--green);
+  font-weight: 600;
+  font-size: 17px;
+}

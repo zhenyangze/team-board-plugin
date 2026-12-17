@@ -916,7 +916,7 @@ const note = (label, required = true) =>
 const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
 $("form").onsubmit = (e) => {
   e.preventDefault();
-  if (busy) return;
+  if (busy || $("#deliveryPanel")?.loading) return;
   const fields = Object.fromEntries(new FormData(e.target));
   if (workspace && !workspace.editMode) return;
   let kind = e.submitter?.value || $("#actions .primary").value;
