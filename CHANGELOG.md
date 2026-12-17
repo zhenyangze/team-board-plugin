@@ -2,6 +2,11 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.21.1 — 2026-12-17
+
+- Drop files or folders anywhere in the new task or subtask dialog. Add more files in batches, check the total size and remove individual files before creating the task.
+- Preserve relative paths for prototypes, skip duplicate paths with a warning and keep existing attachments when a new batch exceeds the 20 MiB total.
+
 ## 1.21.0 — 2026-12-16
 
 - Show new Git inbox messages in the board. Open a task, comment or direct message from a single banner, or open the inbox for a batch.

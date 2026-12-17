@@ -126,7 +126,7 @@ Choose one of `--note`, `--note-file PATH` or `--note-stdin`. Both file and stdi
 
 ## Create tasks with screenshots and files
 
-Attach the files in chat and tell Codex **“Assign the sidebar bug to Lin. Attach this screenshot and the test plan to the task.”** The skill uses the original task inputs and checks their resource IDs after creation. In the UI, select one or more files in **Task attachments** when creating a task or subtask. Open **Linked resources** on the card to preview and download them.
+Attach the files in chat and tell Codex **“Assign the sidebar bug to Lin. Attach this screenshot and the test plan to the task.”** The skill uses the original task inputs and checks their resource IDs after creation. When creating a task or subtask, drop files or folders anywhere in the dialog or use **Task attachments** to browse. If your browser cannot drop folders, click **Add folder**. Files keep their paths relative to the selected folder. Duplicate paths are skipped. To replace a file, remove it with **×** and add the new version. If the total would exceed 20 MiB, the new batch is skipped. Files are uploaded when you create the task. Open **Linked resources** on the card to preview and download them.
 
 ```sh
 team-board create PID "Fix sidebar height" --owner lin@example.org --file ./sidebar.png --file ./test-plan.pdf
