@@ -327,6 +327,14 @@ team-board restore TID --note "Additional testing requested"
 
 Archiving a message affects only your inbox. Archiving a task removes it from active counts. You can still open it from old messages. Restoring preserves its ID. Before archiving an unfinished prerequisite or subtask, review the tasks that depend on it. Complete it or correct the links first. To leave those tasks blocked deliberately, confirm in the UI or run `team-board archive TID --allow-blocking --note "Deferred"`.
 
+## Move a task between stages
+
+On a project board or in **My tasks**, drag an editable card to another column. Hold near an edge to scroll. Press Esc to cancel. You can still click a card to edit its stage. The assignee stays the same.
+
+Dropping on a review stage opens a form for optional notes and attachments. To request changes, drag the card back and give a reason. If several stages map to **In progress**, choose the exact one. If a stage is unavailable, the board explains why.
+
+Dragging requires a connection. The board checks the latest task version and updates the column after Git accepts the move. A rejected move is never queued for retry. If the connection drops during publication, sync to confirm the result before trying again.
+
 ## Browse a large project
 
 Project boards open in **Compact** by default. Use **Compact** or **Standard** beside the project title. Compact cards show the title, priority, owner, short ID and due date. Warnings, subtask progress and discussion or resource counts stay visible. Hover over a title for a preview or choose Standard to compare handoff summaries across cards.

@@ -2,6 +2,13 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.22.0 — 2026-12-17
+
+- Drag editable cards between columns on a project board or in My tasks. Scroll at the edges, see the destination highlighted and find the moved card even in a long column.
+- Add notes and attachments when submitting for review. Choose the exact stage when a personal column represents multiple project stages.
+- Check permissions, dependencies and task versions against Git before publishing a move. Rejected drops leave no pending move to replay.
+- Keep inbox alerts clear of Sync now and hide them while dragging a card.
+
 ## 1.21.1 — 2026-12-17
 
 - Drop files or folders anywhere in the new task or subtask dialog. Add more files in batches, check the total size and remove individual files before creating the task.
