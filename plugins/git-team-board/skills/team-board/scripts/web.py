@@ -42,6 +42,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/directory.js": ("directory.js", "text/javascript"),
         "/alerts.js": ("alerts.js", "text/javascript"),
         "/alerts.css": ("alerts.css", "text/css"),
+        "/card-move.js": ("card-move.js", "text/javascript"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),
@@ -131,6 +132,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         "create",
                         "change",
                         "claim",
+                        "move",
                         "update-file",
                     )
                     and size > 500000

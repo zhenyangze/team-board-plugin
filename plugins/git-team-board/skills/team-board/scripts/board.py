@@ -734,6 +734,22 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
+    if operation == "move":
+        # Dragging changes a stage only. Never claim, reassign or merge implicitly.
+        kind = "change"
+        require(fields.get("expected"), "任务状态已更新，请重新打开卡片核对")
+        fields = {
+            k: fields[k]
+            for k in ("task", "expected", "stage", "note", "delivery")
+            if k in fields
+        }
+        if not fields.get("note", "").strip():
+            fields.update(
+                automatic_note=True,
+                note=languages.translate("进度阶段", LANG)
+                + " → "
+                + clean(fields["stage"], 24),
+            )
     if operation in bundles.DECISIONS:
         kind = "change"
         label = "设为定稿" if operation == "baseline" else "确认采用"
@@ -972,6 +988,22 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                         sorted(fields["expected"])
                         == sorted(h["id"] for h in task["heads"]),
                         "任务状态已更新，请重新打开卡片核对",
+                    )
+            if operation == "move":
+                stages = project["stages"]
+                target = fields["stage"]
+                require(not task["conflict"], "请先解决冲突")
+                require(target in stages, "阶段不存在")
+                require(target != task["stage"], "任务状态已更新，请重新打开卡片核对")
+                if target != stages[0]:
+                    require(not task["blocked"], "请先完成前置任务或解决关联问题")
+                review = workflow.suggest(stages)["review"]
+                if task["stage"] == review and target != stages[-1]:
+                    require(not fields.get("automatic_note"), "填写退回原因")
+                if target == review:
+                    require(
+                        task["children_done"] == len(task["children"]),
+                        "请先完成全部子任务",
                     )
             if operation == "progress":
                 # An ordinary update appends a note without creating competing heads.
@@ -1224,7 +1256,16 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     if me not in view["directory"]:
         changes.update(profile_files(event["seq"]))
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
+    # A failed drop must not become a queued edit that reappears on the next
+    # sync. Publish the candidate before advancing either ref under board.lock.
+    if operation == "move":
+        try:
+            push_commit(new)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise ValueError("未能确认移动，请同步后检查任务状态") from None
     advance(head, new)
+    if operation == "move":
+        git("update-ref", "--no-deref", TRACK, new)
     if receipt is not None and operation in ("create", "change") and uploads:
         receipt.update(
             task=event.get("task", key),
@@ -1420,6 +1461,15 @@ def task_context(head: str, tid: str):
 
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
+    if kind == "move":
+        try:
+            pull(head)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise ValueError("无法核对最新状态，请联网后再移动") from None
+        key = edit(ref(LOCAL), kind, fields)
+        return dict(
+            id=key, synced=True, revision=ref(LOCAL), message="任务已移动并同步"
+        )
     if kind == "alerts":
         return alerts.configure(settings.connection(CONFIG), fields.get("options"))
     if kind == "watch-alerts":
@@ -1677,6 +1727,16 @@ def dispatch(kind: str, fields: dict) -> dict:
     return result
 
 
+def push_commit(head: str) -> None:
+    git(
+        "push",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+        CONFIG["url"],
+        f"{head}:{REMOTE}",
+    )
+
+
 def synchronize(saved: bool = False) -> dict:
     try:
         for attempt in range(3):
@@ -1685,13 +1745,7 @@ def synchronize(saved: bool = False) -> dict:
             if head == ref(TRACK):
                 break
             try:
-                git(
-                    "push",
-                    "--no-follow-tags",
-                    "--recurse-submodules=no",
-                    CONFIG["url"],
-                    f"{head}:{REMOTE}",
-                )
+                push_commit(head)
                 git("update-ref", "--no-deref", TRACK, head)
                 break
             except ValueError:

@@ -1,6 +1,6 @@
 #inboxAlert:not([hidden]) {
   position: fixed;
-  top: 14px;
+  top: 64px;
   right: 14px;
   z-index: 10;
   width: min(345px, calc(100vw - 28px));

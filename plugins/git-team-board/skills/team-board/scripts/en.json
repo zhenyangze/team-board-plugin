@@ -736,5 +736,14 @@
   "没有可添加的文件": "No files to add",
   "附件合计超过 20 MiB，本次未添加。": "Over 20 MiB total. This selection was not added.",
   "文件夹读取失败，请使用「附加文件夹」。": "Could not read the folder. Use Add folder instead.",
-  "文件数量": "Files"
+  "文件数量": "Files",
+  "任务已移动并同步": "Task moved and synced",
+  "未能确认移动，请同步后检查任务状态": "Move not confirmed. Sync and check the task status.",
+  "无法核对最新状态，请联网后再移动": "Cannot check the latest status. Reconnect before moving the task.",
+  "该项目没有对应阶段": "This project has no matching stage",
+  "松开移至": "Drop to move to",
+  "选择目标阶段": "Choose a destination stage",
+  "移动任务": "Move task",
+  "验收说明（选填）": "Review notes (optional)",
+  "填写退回原因": "Reason for requesting changes"
 }

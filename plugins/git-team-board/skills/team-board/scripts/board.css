@@ -1722,3 +1722,59 @@ main {
     padding: 5px 10px;
   }
 }
+
+.projectBoard .card[draggable="true"] {
+  cursor: grab;
+  user-select: none;
+}
+body:has(.lanes.dragging) :is(#inboxAlert, #toast) {
+  visibility: hidden;
+}
+.projectBoard .lanes.dragging {
+  scroll-snap-type: none;
+}
+/* Hovering a title, avatar or copy button should not change the drop target. */
+.projectBoard .lanes.dragging .lane:not(.dragOrigin) > * {
+  pointer-events: none;
+}
+.projectBoard .card.moving {
+  opacity: 0.4;
+  border-style: dashed;
+}
+.projectBoard .lane[data-move-hint],
+.projectBoard .card.justMoved {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+.projectBoard .lane[data-move-hint] {
+  position: relative;
+}
+.lane[data-move-hint]::after {
+  content: attr(data-move-hint);
+  position: absolute;
+  top: 3px;
+  inset-inline: 5px;
+  border-radius: 8px;
+  padding: 6px;
+  background: #196653;
+  color: white;
+  box-shadow: 0 3px 12px #0002;
+  text-align: center;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.projectBoard .lane.moveBlocked {
+  outline-color: #b85e29;
+  background: color-mix(in srgb, #b85e29 8%, transparent);
+}
+.lane.moveBlocked::after {
+  background: #9b4821;
+}
+.moveTitle {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  margin-bottom: 6px;
+}

@@ -23,8 +23,8 @@ const icons = {
 };
 const icon = (k) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
-const btn = (op, label, id = "", cls = "") =>
-  `<button type="button" class="${cls}" data-op="${op}" data-id="${esc(id)}">${label}</button>`;
+const btn = (op, label, id = "", cls = "", draggable = false) =>
+  `<button type="button" class="${cls}" ${draggable ? 'draggable="true"' : ""} data-op="${op}" data-id="${esc(id)}">${label}</button>`;
 const opt = (value, label, selected) =>
   `<option value="${esc(value)}" ${selected === value ? "selected" : ""}>${esc(label)}</option>`;
 const input = (label, name, value = "", attrs = "") =>
@@ -98,7 +98,7 @@ function showSync(synced, message = "") {
 }
 async function sync(manual) {
   if (!data?.me) return configure();
-  if (polling || busy) return schedule();
+  if (polling || busy || cardDrag) return schedule();
   if (!manual && document.hidden) {
     if (desktopPolling) await checkHiddenAlerts();
     return schedule(document.hidden ? 30000 : 0);
@@ -128,7 +128,12 @@ async function sync(manual) {
     });
     const result = await response.json();
     receiveNotice(result.alerts, connection);
-    if (generation !== start || busy || archive !== (view === "archive"))
+    if (
+      generation !== start ||
+      busy ||
+      cardDrag ||
+      archive !== (view === "archive")
+    )
       return;
     if (result.error || !response.ok)
       throw Error(result.error || ui("同步失败"));
@@ -300,12 +305,14 @@ async function api(kind, fields = {}, notice = null) {
     }
     if (kind === "project") view = result.id;
     if (!view) view = data.projects[0]?.id || "";
+    if (kind === "move") lanesState.recentMove = fields.task;
     render(["mkdir", "upload"].includes(kind) ? result.id : undefined);
     if (result.synced !== undefined)
       failures = result.synced ? 0 : failures + 1;
     if (kind === "configure" || kind === "show") failures = 0;
     showSync(result.synced, result.message);
     schedule(result.synced === undefined ? 0 : undefined);
+    if (kind === "move") revealMove(fields.task);
     if (result.message) toast(serverMessage(result.message));
     if (!data.me) configure();
     return result;
@@ -597,7 +604,7 @@ async function copyContext(id, button) {
   }
 }
 
-function compactCard(t) {
+function compactCard(t, movable) {
   const { priority, due, overdue } = t;
   const date = due?.slice(0, 4) === data.today.slice(0, 4) ? due.slice(5) : due;
   const deadline =
@@ -626,6 +633,7 @@ function compactCard(t) {
     ${flags ? `<div class="badges">${flags}</div>` : ""}`,
     t.id,
     "card",
+    movable,
   );
 }
 
@@ -739,7 +747,7 @@ function drawCards(archiveResult) {
   const cardContent =
     boardView && data.density !== "standard"
       ? compactCard
-      : (t) => {
+      : (t, movable) => {
           const latest = t.latest;
           return btn(
             "task",
@@ -752,10 +760,11 @@ function drawCards(archiveResult) {
     <div class="between">${person(t)}<small>${t.count} ${ui("条记录")}</small></div>`,
             t.id,
             "card",
+            movable,
           );
         };
   const card = (t) =>
-    `<div class="taskTile" data-id="${esc(t.id)}">${cardContent(t)}${copyButton(t.id)}</div>`;
+    `<div class="taskTile" data-id="${esc(t.id)}">${cardContent(t, boardView && taskRights(t, project(t.project)).active)}${copyButton(t.id)}</div>`;
   const columns = p
     ? p.stages
     : view === "archive"
@@ -770,6 +779,20 @@ function drawCards(archiveResult) {
         ? 0
         : personalLane(item);
     groups[i]?.push(item);
+  }
+  // Keep a just-moved card visible even if priority sorting would hide it
+  // behind "Load more". Only adjust this view's groups, never shared ordering.
+  if (boardView && lanesState.recentMove) {
+    const moved = task(lanesState.recentMove);
+    if (moved) {
+      const i = p ? stages.get(moved.stage) : personalLane(moved);
+      const items = groups[i];
+      const index = items?.indexOf(moved);
+      if (index >= (lanesState.limits[i] ?? laneBatch)) {
+        items.splice(index, 1);
+        items.unshift(moved);
+      }
+    }
   }
   lanesState.groups = groups;
   lanesState.card = card;
@@ -803,6 +826,7 @@ function drawCards(archiveResult) {
       })
       .join("") +
     "</div>";
+  if (boardView) bindCardMoves($(".projectBoard .lanes"));
   if (view === "mine" && !lanesState.anchors && !groups[0].length) {
     const first = groups.findIndex((items) => items.length);
     if (first > 0) showLane(first);
@@ -969,7 +993,7 @@ $("form").onsubmit = (e) => {
     kind = taskSubmission(kind, fields, evidence);
     if (!kind) return;
   }
-  if (evidence && kind !== "change" && kind !== "create") {
+  if (evidence && !["change", "create", "move"].includes(kind)) {
     $("#error").textContent = ui("交付内容需随任务更新一起提交。");
     return;
   }
