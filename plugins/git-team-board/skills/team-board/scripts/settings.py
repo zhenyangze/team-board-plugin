@@ -181,8 +181,25 @@ def load() -> dict:
     )
 
 
-def connection(data: dict) -> str:
+def _digest(data: dict) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:24]
+
+
+def _identity_key(data: dict) -> str:
+    return _digest({k: data[k] for k in ("url", "branch", "email")})
+
+
+def connection(data: dict) -> str:
+    # Before 1.24 the display name was part of the cache key. Keep the
+    # existing repository, credential helpers, pins and alerts in place.
+    key = _identity_key(data)
+    binding = HOME / ("cache-" + key)
+    if binding.is_file():
+        legacy = binding.read_text().strip()
+        if re.fullmatch("[a-f0-9]{24}", legacy):
+            return legacy
+    legacy = _digest(data)
+    return legacy if (HOME / (legacy + ".git") / "HEAD").is_file() else key
 
 
 def directory(data: dict) -> Path:
@@ -227,6 +244,12 @@ def run(
 def prepare(data: dict) -> Path:
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     repo = directory(data)
+    key = _identity_key(data)
+    binding = HOME / ("cache-" + key)
+    if repo.stem != key and not binding.exists():
+        with tempfile.NamedTemporaryFile(dir=HOME, mode="w", delete=False) as f:
+            f.write(repo.stem)
+        os.replace(f.name, binding)
     run("check-ref-format", "refs/heads/" + data["branch"])
     if not (repo / "HEAD").exists():
         run("init", "--bare", str(repo))

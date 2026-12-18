@@ -1,5 +1,6 @@
 """Use a stub credential helper. No secrets or host credential stores are accessed."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -92,6 +93,27 @@ class SettingsTest(unittest.TestCase):
         for path in self.root.rglob("*"):
             if path.is_file():
                 self.assertNotIn(b"FAKE", path.read_bytes())
+
+    def test_upgrade_keeps_existing_cache_on_rename(self):
+        profile = dict(self.user, url="git@host:a/b")
+        key = hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()[
+            :24
+        ]
+        cache = self.root / (key + ".git")
+        settings.run("init", "--bare", str(cache))
+        settings.CONFIG.write_text(json.dumps(profile))
+        self.assertEqual(settings.prepare(settings.load()), cache)
+        renamed = settings.save(dict(profile, name="新名字"))
+        self.assertEqual(settings.directory(renamed), cache)
+        self.assertEqual(settings.connection(renamed), key)
+        for field, value in [
+            ("email", "a@test.org"),
+            ("url", "git@host:x/y"),
+            ("branch", "test"),
+        ]:
+            self.assertNotEqual(
+                settings.connection(dict(renamed, **{field: value})), key
+            )
 
     def test_credential_error_preserves_settings(self):
         previous = settings.save(dict(self.user, url="git@host:a/b"))

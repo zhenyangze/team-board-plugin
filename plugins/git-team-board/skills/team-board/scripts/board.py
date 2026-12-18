@@ -691,38 +691,77 @@ def profile_files(seq: int) -> dict:
     }
 
 
-def register_profile() -> dict:
+def register_profile(same_account: bool, fields: dict) -> dict:
     # Never publish pending local work as a side effect of editing settings.
-    saved = dict(message="插件设置已保存")
     if ref(LOCAL) != ref(TRACK):
-        return dict(message="设置已保存，请先同步本地更改")
+        return dict(
+            message="设置已保存，请先同步本地更改", synced=False, profile="pending"
+        )
     for attempt in range(2):
         try:
+            if not attempt:
+                before = overview(ref(LOCAL), identity(), False, counts_only=True)
+                expected = fields.get(
+                    "expected_profile", before["directory"].get(identity())
+                )
             pull(ref(LOCAL))
             head = ref(LOCAL)
             if head != ref(TRACK):
-                return saved
-            view = overview(head, identity(), False)
-            if identity() in view["directory"]:
-                return saved
+                return dict(
+                    message="设置已保存，请先同步本地更改",
+                    synced=False,
+                    profile="pending",
+                )
+            current = overview(head, identity(), False, counts_only=True)[
+                "directory"
+            ].get(identity())
+            if current == CONFIG["name"]:
+                return dict(
+                    message="设置已保存，成员信息已同步",
+                    synced=True,
+                    profile="unchanged",
+                )
+            # A new device or stale settings form must not overwrite another
+            # device's registration. Retry against the original name only.
+            if current and (not same_account or current != expected):
+                return dict(
+                    message="设置已保存，已保留团队显示名，请核对后再保存",
+                    synced=True,
+                    profile="different",
+                )
             seq = int(datetime.now(timezone.utc).timestamp() * 1000000)
-            new = commit_events(profile_files(seq), [head], "board: register member")
-            # Advance only on success. A read-only Git account can still pull.
-            git(
-                "push",
-                "--no-follow-tags",
-                "--recurse-submodules=no",
-                CONFIG["url"],
-                f"{new}:{REMOTE}",
+            if current:
+                tree = git("rev-parse", head + ":directory").decode().strip()
+                seq = max(
+                    seq,
+                    1
+                    + max(
+                        e["seq"]
+                        for e in directory_records(tree)
+                        if e["kind"] == "profile" and e["by"] == identity()
+                    ),
+                )
+            subject = (
+                "board: update member name" if current else "board: register member"
             )
+            new = commit_events(profile_files(seq), [head], subject)
+            # Advance only on success. A read-only Git account can still pull.
+            push_commit(new)
             advance(head, new)
             git("update-ref", "--no-deref", TRACK, new)
-            return dict(message="设置已保存，成员已登记", synced=True)
+            return dict(
+                message="设置已保存，显示名已同步"
+                if current
+                else "设置已保存，成员已登记",
+                synced=True,
+                profile="updated" if current else "registered",
+            )
         except (OSError, ValueError, subprocess.TimeoutExpired):
             if attempt:
                 return dict(
                     message="设置已保存，成员登记未同步，请检查连接和仓库写权限",
                     synced=False,
+                    profile="failed",
                 )
 
 
@@ -1516,14 +1555,16 @@ def action(kind: str, fields: dict) -> dict:
         languages.save(fields[kind], kind)
         return {kind: fields[kind]}
     if kind == "configure":
+        previous = settings.connection(CONFIG)
         settings.save(fields)
         connect()
+        same_account = previous == settings.connection(CONFIG)
     require(REPO, "请先配置插件的 Git 仓库")
     # Serialise the pull/merge/push transaction across CLI and UI processes.
     with (REPO / "board.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if kind == "configure":
-            return register_profile()
+            return register_profile(same_account, fields)
         result = dispatch(kind, fields)
     if kind in ("sync", "watch-alerts") and "alerts" in result:
         alerts.deliver(settings.connection(CONFIG), result["alerts"])
@@ -1801,7 +1842,9 @@ def dispatch(kind: str, fields: dict) -> dict:
     key = edit(head, kind, fields, receipt)
     saved_head = (
         ref(LOCAL)
-        if kind in ("read", "file", "unfile") and fields.get("paged")
+        if kind in ("read", "file", "unfile")
+        and fields.get("paged")
+        and fields.get("revision") == head
         else None
     )
     # Delivery may fail after commit. Never ask the caller to replay the edit.

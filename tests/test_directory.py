@@ -87,6 +87,48 @@ class DirectoryTest(unittest.TestCase):
         )
         self.assertEqual(len(paths.splitlines()), 3)
 
+    def test_rename_is_idempotent_preserves_roles_and_protects_stale_devices(self):
+        self.cli("pm", "role", self.pid, "dev@example.org", "admin", "--name", "研发")
+        other = self.cli("pm", "project", "第二项目")["id"]
+        self.assertEqual(
+            self.register("laptop", "另一台电脑", "DEV@example.org")["profile"],
+            "different",
+        )
+        before = self.cli("dev", "show")
+        self.assertEqual(self.register("dev", "小川")["profile"], "updated")
+        after = self.cli("dev", "show")
+        self.assertEqual(before["connection"], after["connection"])
+        self.assertNotEqual(before["revision"], after["revision"])
+        self.assertEqual(self.register("dev", "小川")["profile"], "unchanged")
+        self.assertEqual(
+            self.register("laptop", "旧名", "dev@example.org")["profile"], "different"
+        )
+        self.assertEqual(self.cli("pm", "show")["revision"], after["revision"])
+        row = self.cli("pm", "members", self.pid, "--search", "dev@")["members"][0]
+        self.assertEqual((row["name"], row["role"]), ("研发", "admin"))
+        rows = self.cli("pm", "members", other, "--search", "小川")["members"]
+        self.assertEqual([r["email"] for r in rows], ["dev@example.org"])
+        self.assertFalse(rows[0]["listed"])
+
+    def test_offline_rename_retries_without_publishing_pending_work(self):
+        tid = self.cli("pm", "create", self.pid, "草稿")["id"]
+        self.cli("dev", "pull")
+        backup = self.remote.rename(self.root / "offline.git")
+        try:
+            self.assertEqual(self.register("dev", "新名字")["profile"], "failed")
+            self.assertEqual(self.cli("dev", "show", "--cached")["tasks"][0]["id"], tid)
+            self.cli("dev", "note", tid, "--note", "尚未同步")
+        finally:
+            backup.rename(self.remote)
+        self.assertEqual(self.register("dev", "再次改名")["profile"], "pending")
+        self.assertEqual(len(self.cli("pm", "context", tid)["history"]), 1)
+        self.cli("dev", "sync")
+        self.assertEqual(self.register("dev", "再次改名")["profile"], "updated")
+        self.assertEqual(
+            self.cli("pm", "show")["directory"]["dev@example.org"], "再次改名"
+        )
+        self.assertEqual(len(self.cli("pm", "context", tid)["history"]), 2)
+
     def test_assignment_policy_applies_to_every_owner_transition(self):
         p = self.pid
         old = self.cli("pm", "create", p, "已有任务", "--owner", "王川")["id"]
