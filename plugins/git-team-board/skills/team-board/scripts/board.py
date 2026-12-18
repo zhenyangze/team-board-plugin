@@ -17,6 +17,8 @@ import fcntl
 import json
 import settings
 import planning
+import reconciliation
+import time
 import languages
 import library
 import reports
@@ -163,11 +165,16 @@ def make_card(history: list, project: dict) -> dict:
         require(e["stage"] in project["stages"], "阶段不存在")
         if e["owner"]:
             settings.address(e["owner"])
-        heads[e["id"]] = {k: e[k] for k in ("id", "author", "owner", "stage", "kind")}
+        heads[e["id"]] = None
         inherited = states[e["parents"][-1]] if e.get("parents") else None
+        if len(e.get("parents", [])) > 1:
+            # Text is stored by reference. A later edit must inherit both
+            # independent text changes even if the last parent carries only one.
+            parents, _ = reconciliation.reconcile(e["parents"], records, states, first)
+            inherited = parents[-1]
         states[e["id"]] = planning.fields(e, inherited)
         states[e["id"]].update(
-            owner=e["owner"],
+            **{k: e[k] for k in ("id", "author", "owner", "stage", "kind")},
             **bundles.fold(e, [states[k] for k in e.get("parents", [])]),
         )
         # Keep only references in the board index. Unrelated changes inherit
@@ -178,17 +185,9 @@ def make_card(history: list, project: dict) -> dict:
                 states[e["id"]][ref_key] = e["id"]
             elif inherited and ref_key in inherited:
                 states[e["id"]][ref_key] = inherited[ref_key]
-        heads[e["id"]].update(states[e["id"]])
-    conflict = (
-        len(
-            {
-                (planning.signature(h), *delivery.task_text(records, first, h))
-                for h in heads.values()
-            }
-        )
-        > 1
-    )
-    current = list(heads.values())[-1]
+    branches, conflicts = reconciliation.reconcile(heads, records, states, first)
+    conflict = bool(conflicts)
+    current = branches[-1]
     archived = ""
     if current["kind"] == "archive" and not conflict:
         archived = next(
@@ -202,7 +201,8 @@ def make_card(history: list, project: dict) -> dict:
         project=project["id"],
         creator=first["by"],
         archived=archived,
-        heads=list(heads.values()),
+        heads=branches,
+        conflict_fields=conflicts,
         conflict=conflict,
         owner=current["owner"],
         handoff=collaboration.handoff(history, current),
@@ -726,7 +726,45 @@ def register_profile() -> dict:
                 )
 
 
-def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str:
+def can_rebase(fields, task, project, history):
+    """Compare only intended edits against a verified, previously seen state."""
+    expected = fields["expected"]
+    if not expected or task["conflict"] or task["archived"]:
+        return False
+    keys = reconciliation.PATCH.intersection(fields)
+    if not keys or any(
+        k in fields
+        for k in ("owner", "parent", "depends_on", "resources", "files", "delivery")
+    ):
+        return False
+    records = {e["id"]: e for e in history}
+    if any(i not in records or records[i]["kind"] == "note" for i in expected):
+        return False
+    base_ids = reconciliation.ancestors(expected, records)
+    base = make_card([e for e in history if e["id"] in base_ids], project)
+    if (
+        base["conflict"]
+        or base["archived"]
+        or sorted(expected) != sorted(h["id"] for h in base["heads"])
+    ):
+        return False
+    before, now = base["heads"][-1], task["heads"][-1]
+    protected = {"owner", "baseline", "adopted", "parent", "depends_on"}
+    return all(
+        reconciliation.value(before, k, records, history[0])
+        == reconciliation.value(now, k, records, history[0])
+        for k in keys | protected
+    )
+
+
+def retry_delay(attempt: int) -> None:
+    time.sleep((25 + secrets.randbelow(100)) * (2**attempt) / 1000)
+
+
+def edit(
+    head: str, kind: str, fields: dict, receipt: dict | None = None, *, attempt: int = 0
+) -> str:
+    request = fields
     view = overview(head, identity(), kind == "restore")
     previous = []
     task = None
@@ -734,6 +772,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
+    exclusive = operation == "move"
     if operation == "move":
         # Dragging changes a stage only. Never claim, reassign or merge implicitly.
         kind = "change"
@@ -983,10 +1022,20 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
                     responsible or (claim and not editing),
                     "仅创建者和负责人可更新；未分配的任务可认领，其他成员可追加记录",
                 )
-                if "expected" in fields:
+                exclusive = exclusive or claim
+                if "expected" in fields and sorted(fields["expected"]) != sorted(
+                    h["id"] for h in task["heads"]
+                ):
+                    previous = history_for(head, task["id"])
                     require(
-                        sorted(fields["expected"])
-                        == sorted(h["id"] for h in task["heads"]),
+                        (
+                            operation == "move"
+                            or (
+                                operation == "change"
+                                and fields.get("merge_disjoint") is True
+                            )
+                        )
+                        and can_rebase(fields, task, project, previous),
                         "任务状态已更新，请重新打开卡片核对",
                     )
             if operation == "move":
@@ -1017,7 +1066,7 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
             event["task"] = task["id"]
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
-            previous = history_for(head, task["id"])
+            previous = previous or history_for(head, task["id"])
             if operation == "change" and (editing or task["conflict"]):
                 records = {e["id"]: e for e in previous}
                 versions = [
@@ -1256,15 +1305,47 @@ def edit(head: str, kind: str, fields: dict, receipt: dict | None = None) -> str
     if me not in view["directory"]:
         changes.update(profile_files(event["seq"]))
     new = commit_events(changes, [head], f"board: {operation} {event.get('task', key)}")
-    # A failed drop must not become a queued edit that reappears on the next
-    # sync. Publish the candidate before advancing either ref under board.lock.
-    if operation == "move":
+    # Never queue a failed claim (including implicit start) or drop for
+    # replay. The first fast-forward push wins across independent profiles.
+    if exclusive:
         try:
             push_commit(new)
         except (OSError, ValueError, subprocess.TimeoutExpired):
+            # A competing push may affect only another card. Recheck the
+            # exact original heads and permissions before rebuilding the edit.
+            # Never retry a possibly accepted write against changed heads.
+            if attempt < 2:
+                try:
+                    pull(head)
+                    latest = ref(LOCAL)
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    latest = head
+                if latest != head:
+                    current = next(
+                        (
+                            t
+                            for t in overview(latest, me, False)["tasks"]
+                            if t["id"] == task["id"]
+                        ),
+                        None,
+                    )
+                    if current and current["heads"] == task["heads"]:
+                        retry_delay(attempt)
+                        return edit(
+                            latest, operation, request, receipt, attempt=attempt + 1
+                        )
+                    if (
+                        operation != "move"
+                        and current
+                        and current["owner"]
+                        and current["owner"] != me
+                    ):
+                        raise ValueError("此任务当前不可认领，请刷新看板") from None
+            if operation != "move":
+                raise ValueError("认领未确认，请同步后核对负责人") from None
             raise ValueError("未能确认移动，请同步后检查任务状态") from None
     advance(head, new)
-    if operation == "move":
+    if exclusive:
         git("update-ref", "--no-deref", TRACK, new)
     if receipt is not None and operation in ("create", "change") and uploads:
         receipt.update(
@@ -1524,19 +1605,24 @@ def dispatch(kind: str, fields: dict) -> dict:
             None,
         )
         if cached:
-            fields = dict(fields, expected=[h["id"] for h in cached["heads"]])
+            fields = dict(
+                fields,
+                expected=[h["id"] for h in cached["heads"]],
+                merge_disjoint=kind == "change",
+            )
     if (
         kind
         in (
             "claim",
             "accept",
             "archive",
+            "restore",
             *bundles.DECISIONS,
             *bundles.REVISIONS,
             *delivery.WRITES,
             *discussion.WRITES,
         )
-        or ("expected" in fields and kind in ("change", "restore"))
+        or ("expected" in fields and kind == "change")
         or (kind in ("create", "change") and fields.get("owner"))
         or kind in ("role", "assignment-mode")
         or (kind in ("create", "change") and fields.get("files"))
@@ -1756,6 +1842,7 @@ def synchronize(saved: bool = False) -> dict:
                 )
                 if not latest or latest[0] == ref(TRACK):
                     raise
+                retry_delay(attempt)
         message = (
             "已同步到 " + CONFIG["branch"] if head else "已连接，首次保存将创建看板分支"
         )

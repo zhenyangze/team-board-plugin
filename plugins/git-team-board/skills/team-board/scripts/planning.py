@@ -42,21 +42,6 @@ def fields(record: dict, inherited: dict | None = None) -> dict:
     return plan
 
 
-def signature(head: dict) -> tuple:
-    return (
-        head["owner"],
-        head["stage"],
-        head["kind"] == "archive",
-        head["priority"],
-        head["due"],
-        head["parent"],
-        tuple(head["depends_on"]),
-        tuple(head["resources"]),
-        head.get("baseline", ""),
-        head.get("adopted", ""),
-    )
-
-
 def graph(tasks: dict):
     children = defaultdict(list)
     dependents = defaultdict(list)
