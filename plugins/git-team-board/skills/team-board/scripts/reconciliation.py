@@ -6,7 +6,7 @@ import planning
 
 TEXT = ("title", "description")
 FIELDS = ("stage", "owner", *planning.DEFAULTS, *TEXT, "archive", "baseline", "adopted")
-PATCH = frozenset(("priority", "due", "stage", *TEXT))
+PATCH = frozenset(("priority", "due", "stage", "cc", *TEXT))
 
 
 def value(state, key, records, first):

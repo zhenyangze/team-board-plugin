@@ -208,6 +208,7 @@ function refreshWorkspace(detail, kind) {
     ...Object.keys(p.members),
     w.card.creator,
     w.card.owner,
+    ...(w.card.cc || []),
     ...w.comments.map((c) => c.by),
     ...data.tasks.filter((c) => c.project === p.id).map((c) => c.owner),
   ]);

@@ -6,8 +6,10 @@ from collections import defaultdict, deque
 from datetime import date
 import re
 
+import settings
+
 PRIORITIES = ("P0", "P1", "P2", "P3")
-DEFAULTS = dict(parent="", due="", priority="P2", depends_on=[], resources=[])
+DEFAULTS = dict(parent="", due="", priority="P2", depends_on=[], resources=[], cc=[])
 
 
 def fields(record: dict, inherited: dict | None = None) -> dict:
@@ -39,6 +41,9 @@ def fields(record: dict, inherited: dict | None = None) -> dict:
     ):
         raise ValueError("无效的资料编号")
     plan["resources"] = sorted(set(ids))
+    if not isinstance(plan["cc"], list):
+        raise ValueError("请提供抄送人列表")
+    plan["cc"] = sorted({settings.address(email) for email in plan["cc"]})
     return plan
 
 

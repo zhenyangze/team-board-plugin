@@ -83,9 +83,20 @@ function taskMeta(card, p) {
       : `<span class="${cls}" title="${title}">${esc(value)}</span>`;
   };
   const stage = card.archived ? t("已归档") : stageLabel(p, card.stage);
+  const cc = card.cc || [];
+  const copyLabel = cc.length
+    ? t("抄送") + " " + ccSummary(p, cc)
+    : "+ " + t("抄送人");
   return `<div class="taskMeta">
     ${chip("progress", "进度阶段", stage, stage, "detailStage")}
     ${chip("owner", "负责人", personLabel, card.owner || personLabel)}
+    ${
+      canEdit
+        ? chip("cc", "抄送人", copyLabel, cc.join(", ") || t("选填，可多选"))
+        : cc.length
+          ? `<details class="ccList"><summary>${esc(copyLabel)}</summary>${cc.map((email) => `<small>${esc(email)}</small>`).join("")}</details>`
+          : ""
+    }
     ${chip("due", "截止日期", due, card.due || due, card.overdue ? "warn" : "")}
     ${chip("priority", "优先级", priorityLabel(card.priority), priorityLabel(card.priority))}
     </div>`;
@@ -96,6 +107,7 @@ const taskFieldLabels = {
   description: "任务描述",
   stage: "进度阶段",
   owner: "负责人",
+  cc: "抄送人",
   priority: "优先级",
   due: "截止日期",
   parent: "父任务",
@@ -383,6 +395,7 @@ function taskAction(mode) {
   const headings = {
     properties: "编辑任务",
     owner: "负责人",
+    cc: "抄送人",
     priority: "优先级",
     due: "截止日期",
     start: "开始处理",
@@ -448,11 +461,12 @@ function taskAction(mode) {
     ${editing || mergeText ? textEditor(editing ? choices.slice(-1) : choices) : ""}
     ${transition || editing ? stageField : ""}
     ${mode === "owner" || mode === "properties" || mode === "merge" ? ownerField : ""}
+    ${editing || mode === "merge" || mode === "cc" ? ccPicker(mode === "cc" || card.conflict_fields?.includes("cc")) : ""}
     ${plan ? planForm(card, mode) : ""}
-    ${editing ? note(t("修改说明（选填）"), false) + `<small>${t("保存后将通知任务创建者和负责人")}</small>` : note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
+    ${editing ? note(t("修改说明（选填）"), false) + `<small>${t("保存后将通知任务创建者、负责人和抄送人")}</small>` : note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
     ${delivery ? deliveryForm() : ""}
     ${extra && active ? `<details class="editFold"><summary>${t("指定接手人")}</summary>${ownerField}</details>` : ""}
-    ${extra ? `<details class="editFold"><summary>${t("更多选项")}</summary>${btn("outline", t("插入交接提纲"), "", "plain outline")}${notify()}<small>${t("仓库成员可读。自动通知任务创建者和相关负责人。")}</small></details>` : ""}
+    ${extra ? `<details class="editFold"><summary>${t("更多选项")}</summary>${btn("outline", t("插入交接提纲"), "", "plain outline")}${notify()}<small>${t("仓库成员可读。自动通知任务创建者、相关负责人和抄送人。")}</small></details>` : ""}
     </div>`;
   const save = {
     merge: "确认并合并",
@@ -475,12 +489,16 @@ function taskAction(mode) {
       );
     };
   }
-  if (plan) setupPickers(p, card);
+  if (plan || mode === "cc") setupPickers(p, card);
   if (delivery) initDelivery();
   enhanceEditor(kind);
   if (editing || mergeText)
     initTextEditor(editing ? choices.slice(-1) : choices);
   $("#fields").scrollTop = 0;
+  if (mode === "cc") {
+    $(".ccPicker input").focus({ preventScroll: true });
+    return;
+  }
   const focus = transition
     ? "stage"
     : editing
@@ -510,6 +528,7 @@ function taskSubmission(kind, fields, evidence) {
     "title",
     "description",
     "owner",
+    "cc",
     "stage",
     "priority",
     "due",

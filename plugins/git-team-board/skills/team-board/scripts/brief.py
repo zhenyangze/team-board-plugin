@@ -90,6 +90,8 @@ def prompt(ctx: dict, lang: str) -> str:
     )
     field(say("截止日期", "Due"), card["due"])
     field(say("负责人", "Assignee"), card["owner"] or label("待认领"))
+    if card.get("cc"):
+        field(say("抄送人", "CC"), ", ".join(card["cc"]))
     batches = ctx.get("batches", [])
     chosen = []
     if batches:

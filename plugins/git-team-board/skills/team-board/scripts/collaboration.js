@@ -264,6 +264,8 @@ function drawLetters(more, extra = null) {
       .map((e) => {
         const tid = e.task || e.id;
         const p = project(e.project);
+        const copied =
+          (e.copied ?? e.cc)?.includes(data.me) && e.owner !== data.me;
         const label = e.discussion
           ? t(
               e.mentions?.includes(data.me)
@@ -274,7 +276,7 @@ function drawLetters(more, extra = null) {
             )
           : e.accepts
             ? t("已确认接手")
-            : e.assigned || e.request_acceptance
+            : (e.assigned || e.request_acceptance) && e.owner === data.me
               ? t("任务分配")
               : e.stage
                 ? stageLabel(p, e.stage)
@@ -302,7 +304,7 @@ function drawLetters(more, extra = null) {
           <div class="mailContent">
             <div class="mailSubject">
               <button type="button" class="plain" data-op="${linked ? op : "mail"}" data-id="${esc(linked && !e.discussion ? tid : e.id)}" title="${esc(title)}" aria-label="${esc(title)}">${esc(subject)}</button>
-              ${linked ? `<small>${esc(label)}${e.task_archived ? " · " + t("已归档") : ""}</small>` : ""}
+              ${linked ? `<small>${copied ? t("抄送") + " · " : ""}${esc(label)}${e.task_archived ? " · " + t("已归档") : ""}</small>` : ""}
             </div>
             <div class="mailSnippet">
               ${meta ? `<span title="${esc(sender + (p ? " · " + p.name : ""))}">${esc(meta)}</span>` : ""}

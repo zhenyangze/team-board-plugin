@@ -174,6 +174,7 @@ function taskFlags(card) {
         ? t("定稿待确认")
         : "";
   return `${versionHint ? '<b class="warn">' + versionHint + "</b>" : ""}
+    ${card.cc?.length ? `<span>${t("抄送")} ${card.cc.length}</span>` : ""}
     ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
     ${card.children.length ? t("子任务") + " " + card.children_done + "/" + card.children.length : ""}
@@ -234,6 +235,7 @@ function setupPickers(p, card = {}) {
       single = key === "parent",
       files = key === "resources",
       search = box.querySelector("input");
+    if (key === "cc") return initCcPicker(box, p, card.cc || []);
     const chosen = new Set(
       single ? (card.parent ? [card.parent] : []) : card[key] || [],
     );
@@ -306,6 +308,7 @@ function createTask(p, parent = "") {
         : "") +
       input(t("任务标题"), "title", "", "required") +
       owner() +
+      ccPicker() +
       planForm(card) +
       note(t("背景与验收标准"), false) +
       taskFilesForm() +
@@ -321,6 +324,7 @@ function describePlan(e) {
   return [
     priorityLabel(e.priority),
     e.due,
+    e.cc?.length ? t("抄送人") + " " + e.cc.join(", ") : "",
     e.parent ? t("父任务") + " " + taskName(null, e.parent) : "",
     ...e.depends_on.map((id) => t("前置任务") + " " + taskName(null, id)),
     e.resources.length ? t("资料") + " " + e.resources.length : "",

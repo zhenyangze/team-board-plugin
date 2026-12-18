@@ -47,6 +47,85 @@ function memberInfo(row) {
   const label = row.name || row.email.split("@")[0];
   return `${avatar(label)}<span class="memberText"><strong>${esc(label)}</strong><small>${esc(row.email)}</small></span>`;
 }
+function ccSummary(p, emails) {
+  const names = emails
+    .slice(0, 2)
+    .map((email) => memberName(p, email) || email);
+  return (
+    names.join(", ") + (emails.length > 2 ? " +" + (emails.length - 2) : "")
+  );
+}
+function ccPicker(open = false) {
+  return `<div class="pickers ccPicker">
+    <details data-picker="cc" ${open ? "open" : ""}>
+      <summary>${t("抄送人")} <span></span></summary>
+      <small>${t("可多选，持续接收任务动态，不改变项目权限。")}</small>
+      <input type="search" autocomplete="off" maxlength="120" placeholder="${t("搜索姓名或邮箱")}" aria-label="${t("抄送人")}">
+      <div class="choices"></div>
+    </details>
+  </div>`;
+}
+function initCcPicker(box, p, emails) {
+  const chosen = new Set(emails);
+  const search = box.querySelector("input");
+  const choices = box.querySelector(".choices");
+  const strict = p.assignment_mode === "strict";
+  let rows;
+  function draw() {
+    const selected = [...chosen].sort();
+    box.dataset.value = JSON.stringify(selected);
+    box.querySelector("summary span").textContent = selected.length
+      ? ccSummary(p, selected)
+      : t("选填，可多选");
+    if (!box.open) return;
+    rows ??= memberRows(p).filter((row) => !strict || row.listed);
+    const q = search.value.trim().toLowerCase();
+    const option = (email, name, manual = false) => {
+      const on = chosen.has(email);
+      return `<button type="button" class="${on ? "chosen" : "plain"}" aria-pressed="${on}" data-email="${esc(email)}">${on ? "✓" : "＋"} ${manual ? t("使用新邮箱") : esc(name)} ${name || manual ? " · " : ""}${esc(email)}</button>`;
+    };
+    const items = selected
+      .filter((email) =>
+        matchesMember({ email, name: memberName(p, email) }, q),
+      )
+      .map((email) => option(email, memberName(p, email)));
+    if (
+      !strict &&
+      /^[^\s<>@,;]+@[^\s<>@,;]+$/.test(q) &&
+      !chosen.has(q) &&
+      !rows.some((r) => r.email === q)
+    )
+      items.push(option(q, "", true));
+    let remaining = 30;
+    for (const row of rows) {
+      if (chosen.has(row.email) || (q && !matchesMember(row, q))) continue;
+      items.push(option(row.email, row.name));
+      if (!--remaining) break;
+    }
+    choices.innerHTML = items.join("") || `<small>${t("暂无匹配项")}</small>`;
+  }
+  search.oninput = () => {
+    draw();
+    choices.scrollTop = 0;
+  };
+  search.onkeydown = (e) => {
+    if (e.key === "Enter") e.preventDefault();
+  };
+  box.ontoggle = draw;
+  choices.onclick = (e) => {
+    const b = e.target.closest("[data-email]");
+    if (!b) return;
+    const email = b.dataset.email;
+    if (chosen.has(email)) chosen.delete(email);
+    else chosen.add(email);
+    dialog.dataset.dirty = "1";
+    search.value = "";
+    draw();
+    choices.scrollTop = 0;
+    search.focus({ preventScroll: true });
+  };
+  draw();
+}
 function owner(email = "") {
   return `<div class="ownerPicker">
     <div class="between"><label for="assignee">${t("负责人")}</label><button type="button" class="plain" id="selfAssign">${t("分给我")}</button></div>

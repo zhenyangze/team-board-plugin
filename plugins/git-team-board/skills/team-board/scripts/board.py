@@ -763,6 +763,25 @@ def can_rebase(fields, task, project, history):
     )
 
 
+def latest_recipients(head: str, task: dict) -> list[str]:
+    """Refresh CC for notes and unversioned CLI writes without rebasing the user's edits.
+
+    Concurrent changes must keep the original parents for conflict detection.
+    Only use a newer projection on a fast-forward. Offline/divergent writers
+    address the recipients of their own revision.
+    """
+    try:
+        remote, base = fetch_updates(head)
+        if remote and remote != head and base == head:
+            path = storage.card_path(task)
+            blob = git("show", remote + ":" + path, optional=True)
+            if blob:
+                return validate_card(path, json.loads(blob))["cc"]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return task["cc"]
+
+
 def retry_delay(attempt: int) -> None:
     time.sleep((25 + secrets.randbelow(100)) * (2**attempt) / 1000)
 
@@ -780,6 +799,10 @@ def edit(
     me = identity()
     require(me, "请在插件设置中配置身份")
     operation = kind
+    require(
+        "cc" not in fields or operation in ("create", "change"),
+        "仅新建或编辑任务时可设置抄送人",
+    )
     exclusive = operation == "move"
     if operation == "move":
         # Dragging changes a stage only. Never claim, reassign or merge implicitly.
@@ -932,6 +955,12 @@ def edit(
                     + " / ".join(labels),
                     automatic_note=True,
                 )
+        if operation == "change" and "cc" in fields and not fields.get("note"):
+            fields = dict(
+                fields,
+                note=languages.translate("更新抄送人", LANG),
+                automatic_note=True,
+            )
         event["note"] = note_text(fields.get("note", ""), empty=kind == "create")
         # Keep automatic field summaries in the activity log without displacing handoffs.
         if (
@@ -1027,7 +1056,7 @@ def edit(
                     and fields.get("owner", "").lower() == me
                 )
                 require(
-                    responsible or (claim and not editing),
+                    responsible or (claim and not editing and "cc" not in fields),
                     "仅创建者和负责人可更新；未分配的任务可认领，其他成员可追加记录",
                 )
                 exclusive = exclusive or claim
@@ -1074,6 +1103,15 @@ def edit(
             event["task"] = task["id"]
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
+            # Reactions, withdrawals and comment edits keep their own notification rules.
+            if kind == "note" and (
+                operation not in discussion.WRITES or operation == "comment"
+            ):
+                copied = (
+                    latest_recipients(head, task) if operation == "note" else task["cc"]
+                )
+                if copied:
+                    event["cc"] = copied
             previous = previous or history_for(head, task["id"])
             if operation == "change" and (editing or task["conflict"]):
                 records = {e["id"]: e for e in previous}
@@ -1187,6 +1225,13 @@ def edit(
                 )
                 if event["owner"] != me and event["stage"] != project["stages"][-1]:
                     event["assigned"] = True
+            if "cc" in fields:
+                fields = dict(
+                    fields,
+                    cc=directory.resolve_cc(
+                        view, project, fields["cc"], task["cc"] if task else ()
+                    ),
+                )
             if task and task["conflict"] and kind == "change":
                 for k in planning.DEFAULTS:
                     if any(h[k] != task[k] for h in task["heads"]) and k not in fields:
@@ -1288,6 +1333,20 @@ def edit(
                 )
                 if parent:
                     recipients.update([parent["creator"], parent["owner"]])
+        copied = event.get("cc", [])
+        # An unversioned CLI change keeps its original state for reconciliation.
+        # Record the actual CC audience separately only when it has since changed.
+        if (
+            operation == "change"
+            and "expected" not in fields
+            and "cc" not in fields
+            and not fields.get("owner")
+            and not fields.get("files")
+        ):
+            copied = latest_recipients(head, task)
+            if copied != event.get("cc", []):
+                event["copied"] = copied
+        recipients.update(copied)
         recipients.add(event.get("owner", ""))
         event["to"] = sorted(recipients - {"", me})
     check(event)
@@ -1393,13 +1452,13 @@ def write_card(changes: dict, card: dict, old: dict | None) -> None:
         )
 
 
-def pull(head: str) -> str:
+def fetch_updates(head: str) -> tuple[str | None, str]:
     advertised = git("ls-remote", "--heads", CONFIG["url"], REMOTE).decode().split()
     if not advertised:
         require(not ref(TRACK), "远端看板分支已被移除，请先与团队核对")
-        return "远端暂无看板，首次推送将创建分支"
+        return "", ""
     if advertised[0] == ref(TRACK) and head:
-        return "已检查远端看板"
+        return None, head
     git(
         "fetch",
         "--no-tags",
@@ -1435,6 +1494,15 @@ def pull(head: str) -> str:
             ),
             "远端改写了历史事件，已保留本地数据",
         )
+    return remote, base
+
+
+def pull(head: str) -> str:
+    remote, base = fetch_updates(head)
+    if remote is None:
+        return "已检查远端看板"
+    if not remote:
+        return "远端暂无看板，首次推送将创建分支"
     if head != remote and base != remote:
         if not head or base == head:
             overview(remote, identity(), False)
@@ -1629,7 +1697,10 @@ def dispatch(kind: str, fields: dict) -> dict:
             or (
                 kind == "change"
                 and (
-                    fields.get("files") or "title" in fields or "description" in fields
+                    fields.get("files")
+                    or "title" in fields
+                    or "description" in fields
+                    or "cc" in fields
                 )
             )
         )
@@ -1660,8 +1731,9 @@ def dispatch(kind: str, fields: dict) -> dict:
             *delivery.WRITES,
             *discussion.WRITES,
         )
-        or ("expected" in fields and kind == "change")
+        or (kind == "change" and ("expected" in fields or "cc" in fields))
         or (kind in ("create", "change") and fields.get("owner"))
+        or (kind == "create" and fields.get("cc"))
         or kind in ("role", "assignment-mode")
         or (kind in ("create", "change") and fields.get("files"))
     ):
@@ -1669,14 +1741,18 @@ def dispatch(kind: str, fields: dict) -> dict:
         try:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            if kind in ("role", "assignment-mode", "handoff") or (
-                kind in ("create", "change")
-                and fields.get("owner")
-                and (
-                    kind == "create"
-                    or not any(
-                        c["id"] == fields["task"] and c["owner"] == fields["owner"]
-                        for c in overview(head, identity(), False)["tasks"]
+            if (
+                kind in ("role", "assignment-mode", "handoff")
+                or fields.get("cc")
+                or (
+                    kind in ("create", "change")
+                    and fields.get("owner")
+                    and (
+                        kind == "create"
+                        or not any(
+                            c["id"] == fields["task"] and c["owner"] == fields["owner"]
+                            for c in overview(head, identity(), False)["tasks"]
+                        )
                     )
                 )
             ):
@@ -2069,6 +2145,20 @@ def main() -> None:
             cmd.add_argument("task")
         if name in ("create", "change"):
             cmd.add_argument("--owner")
+            cc = cmd.add_mutually_exclusive_group()
+            cc.add_argument(
+                "--cc",
+                action="append",
+                help="设置抄送人，填邮箱或唯一姓名，可重复，替换原名单",
+            )
+            if name == "change":
+                cc.add_argument(
+                    "--clear-cc",
+                    dest="cc",
+                    action="store_const",
+                    const=[],
+                    help="清空抄送人",
+                )
             cmd.add_argument("--file-root", type=Path, help="保留所选附件的相对目录")
             cmd.add_argument(
                 "--file",
@@ -2175,8 +2265,9 @@ def main() -> None:
         and args.note is None
         and args.title is None
         and args.description is None
+        and args.cc is None
     ):
-        raise ValueError("请填写变更说明或修改任务标题、描述")
+        raise ValueError("请填写变更说明或修改任务标题、描述、抄送人")
     if args.command == "alerts":
         connect()
         print(json.dumps(alerts.cli(args, action, LANG), ensure_ascii=False, indent=2))

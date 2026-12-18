@@ -78,3 +78,17 @@ def resolve(view, p, value):
     if not matches:
         raise ValueError("未找到该姓名，请从成员列表选择或填写完整邮箱")
     return matches[0]
+
+
+def resolve_cc(view, project, values, existing=()):
+    """Receiving updates does not require write access or change a member's role."""
+    if not isinstance(values, list) or not all(
+        isinstance(v, str) and v.strip() for v in values
+    ):
+        raise ValueError("请提供抄送人列表")
+    emails = {resolve(view, project, v) for v in values}
+    if project["assignment_mode"] == "strict" and emails.difference(
+        project["members"], [project["creator"]], existing
+    ):
+        raise ValueError("严格模式下只能抄送已列名的项目成员")
+    return sorted(emails)

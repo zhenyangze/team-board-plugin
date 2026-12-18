@@ -77,6 +77,15 @@
   gap: 4px;
   color: var(--muted);
 }
+.taskMeta .ccList {
+  font-size: 13px;
+  padding: 5px 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ccList small {
+  display: block;
+}
 .taskMeta > span,
 #editor .taskMeta button {
   padding: 5px 8px;

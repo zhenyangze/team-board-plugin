@@ -960,7 +960,7 @@ function configure() {
 }
 const note = (label, required = true) =>
   `<label>${label}<textarea name="note" ${required ? "required" : ""} placeholder="${ui("记录结果、关键决定、代码或文档位置、验证情况和下一步")}"></textarea></label>`;
-const notify = () => input(ui("额外通知（多个邮箱用逗号分隔）"), "notify");
+const notify = () => input(ui("仅本次通知（多个邮箱用逗号分隔）"), "notify");
 $("form").onsubmit = (e) => {
   e.preventDefault();
   if (busy || $("#deliveryPanel")?.loading) return;
@@ -1029,7 +1029,7 @@ $("form").onsubmit = (e) => {
       ["note", "archive"].includes(kind) &&
       ((fields.stage ?? t.stage) !== t.stage ||
         (fields.owner ?? t.owner) !== t.owner ||
-        ["due", "priority", "parent", "depends_on", "resources"].some(
+        ["due", "priority", "parent", "depends_on", "resources", "cc"].some(
           (k) =>
             k in fields && JSON.stringify(fields[k]) !== JSON.stringify(t[k]),
         ))
