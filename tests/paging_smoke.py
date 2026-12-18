@@ -53,6 +53,7 @@ def seed(root):
         return e
 
     write("board-format.json", dict(format="git-team-board", version=1))
+    record(900, "profile", note="成员登记")
     projects = [
         record(
             i,
@@ -70,7 +71,9 @@ def seed(root):
             1000 + i,
             "create",
             project=p["id"],
-            title=f"任务 {i:04}",
+            title=f"任务 {i:04}"
+            if i != 477
+            else "优化产品原型交接与验收流程" + "abc" * 30,
             owner=board.identity(),
             stage=p["stages"][1 + i % 3 if custom else 0],
             note=f"验收记录 {i:04}" + ("\n<b>详细说明</b>" * 100 if i == 479 else ""),
@@ -238,6 +241,110 @@ def check(root):
                     [path] = [item for item in paths if "/receipts/" in item]
                     event = json.loads(board.git("show", head + ":" + path))
                     assert sorted(ids) == event["messages"]
+                if key == "archive":
+                    rows = loc(".archiveRow")
+                    assert (
+                        rows.count() == 30
+                        and loc("#archiveNumber").input_value() == "1"
+                    )
+                    assert loc("#archivePrev").is_disabled()
+                    assert "任务 0479" in rows.first.inner_text()
+                    assert p.evaluate(
+                        "archivedRows.length===30 && archivedRows.every(r => !r.heads && !r.resources)"
+                    )
+                    p.set_viewport_size({"width": 1280, "height": 720})
+                    print(
+                        "Archive fully visible rows at 1280x720",
+                        visible_rows(".archiveRow"),
+                    )
+                    assert visible_rows(".archiveRow") >= 10
+                    if os.getenv("SCREENSHOTS"):
+                        p.screenshot(
+                            path=Path(os.environ["SCREENSHOTS"]) / "archive.png"
+                        )
+                    seen = set()
+                    for n in range(1, 9):
+                        if n > 1:
+                            click("#archiveNext")
+                        assert rows.count() == 30 and loc(
+                            "#archiveNumber"
+                        ).input_value() == str(n)
+                        seen.update(
+                            rows.locator("[data-op=task]").evaluate_all(
+                                "es=>es.map(e=>e.dataset.id)"
+                            )
+                        )
+                        assert len(seen) == n * 30
+                        p.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        settle()
+                        assert loc("#archiveNext").bounding_box()["y"] < 90
+                    assert loc("#archiveNext").is_disabled()
+                    click("#archivePrev")
+                    p.fill("#archiveNumber", "4")
+                    p.press("#archiveNumber", "Enter")
+                    settle()
+                    assert loc("#archiveNumber").input_value() == "4"
+                    click(".archiveRow [data-op=task]")
+                    loc("#editor").wait_for()
+                    click("#editor [data-op=close]")
+                    assert loc("#archiveNumber").input_value() == "4"
+                    p.set_viewport_size({"width": 390, "height": 844})
+                    p.emulate_media(color_scheme="dark")
+                    p.evaluate("window.scrollTo(0, 0)")
+                    settle()
+                    print(
+                        "Archive fully visible rows at 390x844",
+                        visible_rows(".archiveRow"),
+                    )
+                    assert visible_rows(".archiveRow") >= 5
+                    assert p.evaluate(
+                        "document.documentElement.scrollWidth<=innerWidth"
+                    )
+                    if os.getenv("SCREENSHOTS"):
+                        p.screenshot(
+                            path=Path(os.environ["SCREENSHOTS"]) / "archive-mobile.png"
+                        )
+                    loc("#archiveProject").select_option(f"{2:016x}")
+                    settle()
+                    assert rows.count() == 0
+                    loc("#archiveProject").select_option("")
+                    settle()
+                    assert loc("#archiveNumber").input_value() == "1"
+                    p.fill("#search", "任务 0311")
+                    p.fill("#search", "任务 0240")
+                    rows.filter(has_text="任务 0240").wait_for()
+                    assert rows.count() == 1
+                    # An external CLI write can update the local revision as we type.
+                    subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            SCRIPT,
+                            "configure",
+                            "--url",
+                            remote,
+                            "--branch",
+                            "demo",
+                            "--name",
+                            "夏夏",
+                            "--email",
+                            board.identity(),
+                        ],
+                        check=True,
+                        capture_output=True,
+                    )
+                    p.fill("#search", "任务 0241")
+                    rows.filter(has_text="任务 0241").wait_for()
+                    assert loc("#search").input_value() == "任务 0241"
+                    assert loc("#search").evaluate("e=>e===document.activeElement")
+                    p.fill("#search", "")
+                    loc("#archiveNext").wait_for()
+                    loc("#facet").select_option("P1")
+                    settle()
+                    assert rows.count() == 0
+                    p.set_viewport_size({"width": 1440, "height": 900})
+                    p.emulate_media(color_scheme="light")
+                    continue
                 more = loc('#page [data-op="more"], #page [data-op="moreLane"]').first
                 scroller = loc(".laneBody").first if key == "mine" else loc("html")
                 for _ in range(5):
@@ -252,10 +359,6 @@ def check(root):
                 if key == "mine":
                     assert loc(".lane").first.locator(".card").count() == 180
                     assert loc(".laneBody").nth(1).evaluate("e=>e.scrollTop") == 0
-                if key == "archive":
-                    p.fill("#search", "任务 0240")
-                    settle()
-                    assert loc(".card").count() == 1
                 if key == "inbox":
                     p.fill("#mailSearch", "任务 0011")
                     p.fill("#mailSearch", "任务 0000")

@@ -62,7 +62,10 @@ function project(id) {
   return projectsById.get(id);
 }
 const task = (id) =>
-  archivedRows.find((t) => t.id === id) || data.tasks.find((t) => t.id === id);
+  archiveDetail?.id === id
+    ? archiveDetail
+    : archivedRows.find((t) => t.id === id) ||
+      data.tasks.find((t) => t.id === id);
 const mine = (t) => t.heads.some((e) => e.owner === data.me);
 const done = (card) => card.completed;
 function toast(text, source = "") {
@@ -166,8 +169,11 @@ async function sync(manual) {
         await receiveUpdates(result.board, start);
         return;
       }
-      if (changed && $("#memberQuery")?.composing) {
-        $("#memberQuery").waiting = true;
+      const search = document.activeElement;
+      const liveSearch =
+        search?.id === "memberQuery" || (archive && search?.id === "search");
+      if (changed && liveSearch && search.composing) {
+        search.waiting = true;
         return;
       }
       // Keep the card's original state heads while its draft is open.
@@ -175,8 +181,7 @@ async function sync(manual) {
         changed &&
         (dialog.open ||
           $("#preview").open ||
-          (document.activeElement?.type === "search" &&
-            document.activeElement.id !== "memberQuery"))
+          (search?.type === "search" && !liveSearch))
       ) {
         $("#status").textContent = ui("收到更新 · 编辑结束后刷新");
         return;
@@ -241,7 +246,6 @@ async function api(kind, fields = {}, notice = null) {
         kind,
         opening: kind === "detail",
         paged: true,
-        archives: kind === "detail" && view === "archive",
         revision: data?.revision,
         connection: data?.connection,
         ...fields,
@@ -279,9 +283,10 @@ async function api(kind, fields = {}, notice = null) {
         data = result.board;
         render();
         showSync(!data.pending);
-        if (!task(fields.task))
-          throw Error(ui("任务状态已更新，请重新打开卡片核对"));
       }
+      archiveDetail = result.archivedCard;
+      if (!task(fields.task))
+        throw Error(ui("任务状态已更新，请重新打开卡片核对"));
       return details(fields.task, result);
     }
     if (result.detail) {
@@ -389,6 +394,7 @@ function render(added) {
   if ($("#memberQuery") && panel !== "members") newProfiles.clear();
   trackMembers();
   archivedRows = [];
+  archiveDetail = null;
   const c = data.config;
   if (navConnection !== data.connection) {
     projectQuery = "";
@@ -470,15 +476,16 @@ function render(added) {
   page.classList.toggle("compact", boardView && data.density !== "standard");
   if (view === "focus") return focusView();
   if (view === "inbox") return inbox();
+  if (view === "archive") return archiveView();
   if (p && panel === "report") return reportView(p);
   if (p && panel === "members") return members(p);
   if (p && panel === "library") return libraryView(p, added);
-  if (!p && view !== "mine" && view !== "archive") {
+  if (!p && view !== "mine") {
     page.innerHTML = `<div class="empty"><h2>${ui("开始团队协作")}</h2><p>${ui("看板会自动同步。创建第一个项目即可开始。")}</p>
     ${btn("project", ui("新建项目"), "", "primary")}</div>`;
     return;
   }
-  const list = view === "archive" ? [] : data.tasks.filter(visible);
+  const list = data.tasks.filter(visible);
   const completed = list.filter(done).length,
     pct = list.length ? Math.round((100 * completed) / list.length) : 0;
   const owners = [
@@ -489,12 +496,10 @@ function render(added) {
   const conflicts = list.filter((t) => t.conflict);
   const summary = `<div class="row summary"><progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${ui("已完成")} ${completed} / ${list.length}
   ${conflicts.length ? btn("task", conflicts.length + " " + ui("项冲突待确认"), conflicts[0].id, "warn") : ""}</div>`;
-  const heading = boardView
-    ? `<div class="between projectHeading">
+  const heading = `<div class="between projectHeading">
     <div class="row"><h1>${p ? esc(p.name) : ui("我的任务")}</h1>${summary}</div>
     <div class="row">${densityControl()}${!p ? btn("project", ui("＋ 新建项目")) : writable(p) ? btn("create", ui("＋ 新建任务"), "", "primary") : ""}</div>
-  </div>`
-    : `<div class="between"><h1>${ui("归档任务")}</h1>${btn("project", ui("＋ 新建项目"))}</div>${summary}`;
+  </div>`;
   page.innerHTML =
     (p ? tabs(p) : "") +
     heading +
@@ -542,7 +547,6 @@ function render(added) {
   return cards();
 }
 function visible(t) {
-  if (view === "archive") return Boolean(t.archived);
   return !t.archived && (view === "mine" ? mine(t) : t.project === view);
 }
 function densityControl() {
@@ -730,10 +734,6 @@ function restoreLanes() {
       : anchor.top;
   });
 }
-function cards() {
-  if (view === "archive") return archivePage();
-  drawCards();
-}
 // Use each project's actual workflow. Keep custom stage names on the card.
 function personalLane(item) {
   const source = project(item.project);
@@ -741,39 +741,37 @@ function personalLane(item) {
   if (item.stage === source.stages[0]) return 0;
   return item.stage === source.review_stage ? 2 : 1;
 }
-function drawCards(archiveResult) {
+function cards() {
   const p = project(view);
   const needle = query.trim().toLowerCase();
   const scope = JSON.stringify([data.connection, view, needle, filter, facet]);
   if (scope !== lanesState.scope) lanesState = { scope, limits: [] };
-  const list = archiveResult
-    ? archivedRows
-    : data.tasks.filter(
-        (t) =>
-          visible(t) &&
-          (!facet ||
-            facet === t.priority ||
-            (facet === "child" ? t.parent : t[facet])) &&
-          (!filter ||
-            (filter === "mine"
-              ? mine(t)
-              : t.heads.some(
-                  (h) => h.owner === (filter === "none" ? "" : filter),
-                ))) &&
-          (!needle ||
-            [
-              "#" + t.id,
-              t.title,
-              t.latest.note,
-              p?.name ?? project(t.project).name,
-              t.archived,
-              t.owner,
-              memberName(p || project(t.project), t.owner),
-            ]
-              .join(" ")
-              .toLowerCase()
-              .includes(needle)),
-      );
+  const list = data.tasks.filter(
+    (t) =>
+      visible(t) &&
+      (!facet ||
+        facet === t.priority ||
+        (facet === "child" ? t.parent : t[facet])) &&
+      (!filter ||
+        (filter === "mine"
+          ? mine(t)
+          : t.heads.some(
+              (h) => h.owner === (filter === "none" ? "" : filter),
+            ))) &&
+      (!needle ||
+        [
+          "#" + t.id,
+          t.title,
+          t.latest.note,
+          p?.name ?? project(t.project).name,
+          t.archived,
+          t.owner,
+          memberName(p || project(t.project), t.owner),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)),
+  );
   const boardView = Boolean(p) || view === "mine";
   const cardContent =
     boardView && data.density !== "standard"
@@ -798,17 +796,11 @@ function drawCards(archiveResult) {
     `<div class="taskTile" data-id="${esc(t.id)}">${cardContent(t, boardView && taskRights(t, project(t.project)).active)}${copyButton(t.id)}</div>`;
   const columns = p
     ? p.stages
-    : view === "archive"
-      ? [ui("已归档")]
-      : [ui("待处理"), ui("进行中"), ui("待验收"), ui("已完成")];
+    : [ui("待处理"), ui("进行中"), ui("待验收"), ui("已完成")];
   const groups = columns.map(() => []);
   const stages = new Map(columns.map((name, i) => [name, i]));
   for (const item of list) {
-    const i = p
-      ? stages.get(item.stage)
-      : view === "archive"
-        ? 0
-        : personalLane(item);
+    const i = p ? stages.get(item.stage) : personalLane(item);
     groups[i]?.push(item);
   }
   // Keep a just-moved card visible even if priority sorting would hide it
@@ -841,18 +833,15 @@ function drawCards(archiveResult) {
     columns
       .map((name, i) => {
         const items = groups[i];
-        const count = archiveResult
-          ? items.length
-          : (lanesState.limits[i] ?? laneBatch);
-        const more = archiveResult?.more
-          ? btn("more", ui("加载更多"))
-          : items.length > count
+        const count = lanesState.limits[i] ?? laneBatch;
+        const more =
+          items.length > count
             ? btn("moreLane", moreLabel(items.length - count), String(i))
             : "";
         const body =
           items.slice(0, count).map(card).join("") + more ||
           '<div class="empty">' + ui("暂无任务") + "</div>";
-        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${archiveResult?.matched ?? items.length}</span></div>
+        return `<section class="lane"><div class="between"><div class="row"><i class="dot"></i>${esc(stageLabel(p, name))}</div><span class="count">${items.length}</span></div>
       ${boardView ? `<div class="laneBody" tabindex="0" aria-label="${esc(stageLabel(p, name))}">${body}</div>` : body}</section>`;
       })
       .join("") +
@@ -1143,6 +1132,7 @@ document.addEventListener("click", (e) => {
       api("pin", { project: id, pinned: !data.pins.includes(id) });
       break;
     case "view":
+      resetArchive();
       if (id === "inbox") clearNotice();
       if (project(id)) {
         recent = [id, ...recent.filter((k) => k !== id)].slice(0, 5);
@@ -1176,7 +1166,6 @@ document.addEventListener("click", (e) => {
         limit += 30;
         focusView(true);
       } else if (view === "inbox") letters(true);
-      else if (view === "archive") archivePage(true);
       break;
     case "archivedMail":
       archivedMail = !archivedMail;

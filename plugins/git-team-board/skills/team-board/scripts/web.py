@@ -44,6 +44,8 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/alerts.js": ("alerts.js", "text/javascript"),
         "/alerts.css": ("alerts.css", "text/css"),
         "/card-move.js": ("card-move.js", "text/javascript"),
+        "/archive.js": ("archive.js", "text/javascript"),
+        "/archive.css": ("archive.css", "text/css"),
         "/board.js": ("board.js", "text/javascript"),
         "/board.css": ("board.css", "text/css"),
         "/logo.svg": ("../../../assets/board.svg", "image/svg+xml"),

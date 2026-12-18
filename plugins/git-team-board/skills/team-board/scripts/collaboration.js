@@ -4,6 +4,7 @@ let focusProject = "",
   mailProject = "",
   mailQuery = "";
 function resetCollaboration() {
+  resetArchive();
   focusProject = focusFilter = mailProject = mailQuery = "";
   archivedMail = unreadOnly = false;
 }
@@ -138,6 +139,7 @@ window.addEventListener("beforeunload", (e) => {
 let pendingList,
   archivedRows = [];
 function cancelList() {
+  clearTimeout(archiveTimer);
   pendingList?.abort();
   pendingList = null;
   if (!busy) document.body.removeAttribute("aria-busy");
@@ -147,7 +149,7 @@ async function fetchList(kind, filters, offset, publish) {
   const controller = (pendingList = new AbortController());
   document.body.setAttribute("aria-busy", "true");
   const target = $(kind === "archive-page" ? "#cards" : "#letters");
-  if (!offset)
+  if (!offset || kind === "archive-page")
     target.innerHTML = `<p class="empty" role="status">${t("加载中…")}</p>`;
   try {
     const response = await fetch("/api", {
@@ -170,38 +172,20 @@ async function fetchList(kind, filters, offset, publish) {
     return true;
   } catch (err) {
     if (controller !== pendingList) return;
-    if (!offset)
+    if (!offset || kind === "archive-page")
       target.innerHTML = `<p class="empty">${esc(serverMessage(err.message))}</p>`;
-    toast(serverMessage(err.message));
+    if (
+      kind === "archive-page" &&
+      err.message === "本地看板已变化，请刷新后重试"
+    )
+      schedule(0);
+    else toast(serverMessage(err.message));
   } finally {
     if (controller === pendingList) cancelList();
   }
 }
-function archivePage(append = false) {
-  if (!append) archivedRows = [];
-  return fetchList(
-    "archive-page",
-    { query, facet },
-    archivedRows.length,
-    (result) => {
-      const pct = result.total
-        ? Math.round((result.completed * 100) / result.total)
-        : 0;
-      $("#page .summary").innerHTML =
-        `<progress value="${pct}" max="100"></progress><strong>${pct}%</strong> · ${t("已完成")} ${result.completed} / ${result.total}`;
-      archivedRows.push(...result.items);
-      if (append) {
-        const more = $("#cards [data-op=more]");
-        more.insertAdjacentHTML(
-          "beforebegin",
-          result.items.map(lanesState.card).join(""),
-        );
-        if (!result.more) more.remove();
-      } else drawCards(result);
-    },
-  );
-}
 async function openArchivedTask(id) {
+  resetArchive();
   view = "archive";
   filter = facet = "";
   query = "#" + id;

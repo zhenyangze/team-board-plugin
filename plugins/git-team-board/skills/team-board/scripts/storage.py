@@ -53,7 +53,7 @@ def object_id(git, value: dict) -> str:
     return git("hash-object", "-w", "--stdin", data=data).decode().strip()
 
 
-def files(git, commit: str, *paths: str) -> dict:
+def files(git, commit: str, *paths: str, sizes: dict | None = None) -> dict:
     if not commit:
         return {}
     lines = git("ls-tree", "-rl", commit, "--", *paths).splitlines()
@@ -64,7 +64,10 @@ def files(git, commit: str, *paths: str) -> dict:
         )
         if not match or int(match[2]) > 1_000_000:
             raise ValueError("分支包含非看板文件，请检查仓库和分支")
-        result[match[3].decode()] = match[1].decode()
+        path = match[3].decode()
+        result[path] = match[1].decode()
+        if sizes is not None:
+            sizes[path] = int(match[2])
     return result
 
 

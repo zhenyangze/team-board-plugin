@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import archive_list
 import alerts
 import brief
 import bundles
@@ -492,63 +493,29 @@ def mail_targets(head, email):
     return {t["id"]: t for key in ("archived_links", "tasks") for t in view[key]}
 
 
+@lru_cache(maxsize=2)
+def archive_selection(head, email, name, project, facet, query):
+    # Page turns reuse the same filtered order. A pull or restore changes head.
+    view = overview(head, email, False, counts_only=True)
+    return archive_list.select(git, head, view, project, facet, query, email, name)
+
+
 def list_page(head, kind, fields):
     """Filter the complete revision before returning a bounded slice."""
     offset = fields.get("offset", 0)
     require(type(offset) is int and offset >= 0, "无效的分页位置")
     query = fields.get("query", "").strip().lower()
-    archive = kind == "archive-page"
-    view = overview(head, identity(), archive, counts_only=archive)
+    if kind == "archive-page":
+        return archive_selection(
+            head,
+            identity(),
+            CONFIG["name"],
+            fields.get("project", ""),
+            fields.get("facet", ""),
+            query,
+        ).page(git, offset)
+    view = overview(head, identity(), False)
     results = []
-    if archive:
-        projects = {p["id"]: p for p in view["projects"]}
-        facet = fields.get("facet", "")
-        total = completed = matched = 0
-        for card in view["tasks"]:
-            if not card["archived"]:
-                continue
-            total += 1
-            completed += card["completed"]
-            if facet and not (
-                facet == card["priority"]
-                or (facet == "child" and card["parent"])
-                or (facet == "blocked" and card["blocked"])
-            ):
-                continue
-            if query:
-                p = projects[card["project"]]
-                email = card["owner"]
-                name = (
-                    p["member_names"].get(email)
-                    or view["directory"].get(email)
-                    or (CONFIG["name"] if email == identity() else "")
-                )
-                if (
-                    query
-                    not in " ".join(
-                        (
-                            "#" + card["id"],
-                            card["title"],
-                            card["latest"]["note"],
-                            p["name"],
-                            card["archived"],
-                            email,
-                            name,
-                        )
-                    ).lower()
-                ):
-                    continue
-            if offset <= matched < offset + 30:
-                results.append(card.copy())
-            matched += 1
-        collaboration.annotate(results, view["projects"], identity(), date.today())
-        return dict(
-            items=results,
-            total=total,
-            completed=completed,
-            matched=matched,
-            more=matched > offset + len(results),
-        )
     index = mail_targets(head, identity())
     project = fields.get("project")
     for e in view["inbox"]:
@@ -804,7 +771,9 @@ def edit(
     head: str, kind: str, fields: dict, receipt: dict | None = None, *, attempt: int = 0
 ) -> str:
     request = fields
-    view = overview(head, identity(), kind == "restore")
+    view = overview(head, identity(), False)
+    if kind == "restore":
+        view = with_archived_task(head, view, fields["task"])
     previous = []
     task = None
     key = secrets.token_hex(8)
@@ -1571,11 +1540,39 @@ def action(kind: str, fields: dict) -> dict:
     return result
 
 
+def with_archived_task(head, view, tid):
+    """Expand one archived card without loading unrelated archived heads."""
+    require(re.fullmatch("[0-9a-f]{16}", tid), "无效任务编号")
+    if any(c["id"] == tid for c in view["tasks"]):
+        return view
+    link = next((c for c in view["archived_links"] if c["id"] == tid), None)
+    if link:
+        path = storage.card_path(link)
+        files = storage.files(git, head, path)
+    else:
+        matches = [
+            k
+            for k in archive_list.index(git, head).files
+            if k.endswith("/" + tid + ".json")
+        ]
+        require(len(matches) == 1, "找不到任务")
+        files = storage.files(git, head, matches[0])
+    require(len(files) == 1, "找不到任务")
+    path, _, raw = next(storage.values(git, files))
+    card = validate_card(path, raw)
+    require(card["id"] == tid and card["archived"], "任务路径错误")
+    others = [t.copy() for t in view["archived_links"] if t["id"] != tid]
+    planning.summarize(
+        [card], others + [c.copy() for c in view["tasks"]], view["projects"]
+    )
+    return dict(view, tasks=[*view["tasks"], card], archived_links=others)
+
+
 def task_context(head: str, tid: str):
     history = history_for(head, tid)
-    view = overview(head, identity(), False, counts_only=True)
-    if any(t["id"] == tid for t in view["archived_links"]):
-        view = overview(head, identity(), True, counts_only=True)
+    view = with_archived_task(
+        head, overview(head, identity(), False, counts_only=True), tid
+    )
     result = delivery.context(view, tid, discussion.detail(history))
     result.update(me=identity(), revision=head, pending=head != ref(TRACK))
     return result, view
@@ -1700,11 +1697,13 @@ def dispatch(kind: str, fields: dict) -> dict:
         )
         ctx, _ = task_context(head, fields["task"])
         result = {k: ctx[k] for k in ("history", "comments", "batches", "workflow")}
+        if ctx["task"]["archived"]:
+            result["archivedCard"] = ctx["task"]
         # Opening a card can race the initial background pull. Serve matching
         # metadata only on a stale open. Never refresh a draft's expected heads.
         if stale:
             result["board"] = snapshot(
-                bool(fields.get("archives")),
+                False,
                 compact=True,
                 paged=fields.get("paged", False),
             )

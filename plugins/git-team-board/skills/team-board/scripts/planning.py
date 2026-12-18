@@ -84,6 +84,9 @@ def summarize(tasks: list, archived_links: list, projects: list) -> None:
                 queue.append(follower)
     for t in archived_links:
         t["completed"] = t["id"] in completed
+        t["blocked"] = bool(waiting[t["id"]]) or any(
+            dep not in completed for dep in t.get("depends_on", [])
+        )
     for t in tasks:
         tid = t["id"]
         kids = sorted(children[tid])
@@ -173,7 +176,18 @@ def archive_path(tid: str) -> str:
 
 
 def archive_link(card: dict) -> dict:
-    return {
-        k: card[k]
-        for k in ("id", "project", "title", "stage", "parent", "depends_on", "archived")
-    }
+    # Small immutable directory entry. Keep descriptions, heads and files
+    # on the individual card so archive lists can skip those blobs.
+    return dict(
+        id=card["id"],
+        project=card["project"],
+        title=card["title"],
+        stage=card["stage"],
+        parent=card.get("parent", ""),
+        depends_on=card.get("depends_on", []),
+        archived=card["archived"],
+        priority=card.get("priority", "P2"),
+        owner=card["owner"],
+        seq=card["seq"],
+        latest=dict(at=card["latest"]["at"], note=card["latest"]["note"][:160]),
+    )

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 from test_board import SCRIPT
 
 
@@ -14,6 +15,7 @@ def run(tmp):
     sys.path.insert(0, str(SCRIPT.parent))
     import board
     import settings
+    import planning
     import storage
 
     settings.save(
@@ -44,7 +46,9 @@ def run(tmp):
     add(storage.projection(project)[0], project)
     add(storage.event_path(project), project)
     add("board-format.json", {"format": "git-team-board", "version": 1})
-    for i in range(15000):
+    archive_count = int(os.environ.get("ARCHIVE_COUNT", "5000"))
+    legacy_count = int(os.environ.get("LEGACY_COUNT", "65"))
+    for i in range(10000 + archive_count):
         key = f"{i % 256:02x}{i:014x}"
         event = dict(
             **meta,
@@ -65,7 +69,7 @@ def run(tmp):
                 kind="archive",
                 seq=i + 3,
                 task=key,
-                id=f"{i + 15000:016x}",
+                id=f"{i + 10000 + archive_count:016x}",
                 parents=[key],
                 owner="",
                 stage="待办",
@@ -75,6 +79,13 @@ def run(tmp):
             history.append(archived)
         card = board.make_card(history, project)
         add(storage.card_path(card), card)
+        if card["archived"]:
+            link = planning.archive_link(card)
+            if i < 10000 + legacy_count:
+                # Pre-1.25 links contain just the dependency graph fields.
+                for field in ("seq", "priority", "owner", "latest"):
+                    del link[field]
+            add(planning.archive_path(card["id"]), link)
     board.git("fast-import", "--quiet", data=bytes(stream))
     start = time.perf_counter()
     view = board.snapshot()
@@ -84,9 +95,69 @@ def run(tmp):
     start = time.perf_counter()
     board.edit(view["revision"], "note", dict(task=view["tasks"][0]["id"], note="更新"))
     elapsed = time.perf_counter() - start
-    assert len(board.snapshot(True)["tasks"]) == 15000
+    head = board.ref(board.LOCAL)
+    archive_reads = []
+    values = storage.values
+
+    def counted(git, paths):
+        if paths and next(iter(paths)).startswith("archive/"):
+            archive_reads.append(len(paths))
+        yield from values(git, paths)
+
+    def page(offset=0, **fields):
+        return board.list_page(head, "archive-page", dict(offset=offset, **fields))
+
+    with patch.object(storage, "values", counted):
+        start = time.perf_counter()
+        first = page()
+        cold = time.perf_counter() - start
+        assert first["total"] == first["matched"] == archive_count
+        assert len(first["items"]) == 30 and first["more"]
+        assert all(
+            "heads" not in row and "resources" not in row for row in first["items"]
+        )
+        size = len(json.dumps(first, ensure_ascii=False).encode())
+        assert size < 30000
+        start = time.perf_counter()
+        second = page(30)
+        warm = time.perf_counter() - start
+        assert sum(archive_reads) == max(0, 60 - (archive_count - legacy_count))
+        assert not set(t["id"] for t in first["items"]) & set(
+            t["id"] for t in second["items"]
+        )
+        last = page(archive_count + 100)
+        assert len(last["items"]) == (archive_count % 30 or 30)
+        assert not last["more"] and max(archive_reads, default=0) <= 30
+        archived_id = last["items"][0]["id"]
+        assert page(query="#" + archived_id)["matched"] == 1
+        start = time.perf_counter()
+        assert page(query="任务 10000")["matched"] == 1
+        print(
+            f"First archive search over {legacy_count} legacy rows: {time.perf_counter() - start:.3f}s"
+        )
+        assert page(facet="P2")["matched"] == archive_count
+        assert (
+            max(archive_reads, default=0) <= 300 and sum(archive_reads) == legacy_count
+        )
+        archive_reads.clear()
+        detail = board.dispatch(
+            "detail",
+            {
+                "task": archived_id,
+                "revision": "old",
+                "opening": True,
+                "paged": True,
+                "archives": True,
+            },
+        )
+        assert detail["archivedCard"]["id"] == archived_id
+        assert len(detail["board"]["tasks"]) == 10000 and archive_reads == [1]
+        print(
+            f"Archive page cold {cold:.4f}s, cached {warm:.6f}s, JSON {size} bytes. Bounded page, legacy search, stale detail passed."
+        )
+    assert len(board.snapshot(True)["tasks"]) == 10000 + archive_count
     print(
-        f"Active 10000, archived 5000. Cold summary {duration:.3f}s, append {elapsed:.3f}s"
+        f"Active 10000, archived {archive_count}. Cold summary {duration:.3f}s, append {elapsed:.3f}s"
     )
 
 
