@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.24.0 — 2026-12-18
+
+- Check for new registrations when opening Access. Highlight new teammates and keep search, focus and pagination during sync.
+- Show unlisted members and project members separately, with independent counts and role controls.
+- Sync display name changes from Repository settings and the CLI. Preserve existing Git caches, credentials, project aliases and alert preferences. Warn about rejected registrations and competing names.
+
 ## 1.23.0 — 2026-12-18
 
 - Merge independent changes to the same task across Git histories. Keep the original events and show conflicting fields in the CLI and browser.

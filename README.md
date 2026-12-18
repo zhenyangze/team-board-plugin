@@ -392,7 +392,13 @@ Upgrade all clients to 1.5.0 or later to keep comments separate from handoffs. O
 
 ## Project roles
 
-Saving repository settings attempts to register your display name and email in Git and may create the configured board branch. Repository readers can see these details. Profiles are stored separately by email under `directory/people/`. Reconnecting keeps the first registered name. Existing installations register with the next successful board write. Registration grants no permissions.
+Saving repository settings attempts to register your display name and email in Git and may create the configured board branch. Repository readers can see these details. Profiles are stored separately by email under `directory/people/`. Registration grants no additional permissions.
+
+Opening **Access** checks for updates immediately. A visible board normally checks every five seconds. New registrations received while the board is open get a badge. Find new teammates under **Unlisted members** and use **Add to project** as the project owner to assign a role. Search both groups by name or email. Each group initially shows 30 people.
+
+Saving a new display name for the same repository, branch and email updates the Git directory while keeping your cache, alert preferences and project aliases. A new device or a concurrent rename preserves the existing team name. If you see a warning in Repository settings, check the name, sync status and Git write access before saving again.
+
+The `profile` field from `team-board configure` reports `registered`, `updated` or `unchanged` on success. Review the team name for `different`, sync local work for `pending`, or check the connection and Git write access for `failed`. Verify with `team-board members PID --search EMAIL`.
 
 The email that creates a project becomes its owner. Project roles help prevent accidental changes. They apply within that project. Personal inboxes, direct messages, and the ability to create other projects are independent.
 
@@ -544,6 +550,7 @@ python3 -B tests/scale_smoke.py
 python3 -B tests/ui_smoke.py
 python3 -B tests/task_detail_smoke.py
 python3 -B tests/directory_smoke.py
+python3 -B tests/profile_smoke.py
 python3 -B tests/density_smoke.py
 python3 -B tests/library_smoke.py
 python3 -B tests/preview_smoke.py

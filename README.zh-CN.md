@@ -377,7 +377,13 @@ team-board show --priority P0
 
 ## 成员与权限
 
-首次保存仓库设置时，插件会尝试把显示名和通知邮箱登记到所选 Git 分支，可能创建该分支。仓库读者均可看到这些信息。每个邮箱独立存放在 `directory/people/` 下，重复连接沿用第一次登记的姓名。旧用户下次成功写入看板时也会补登记。登记不会授予权限，也不会向邮箱发信。
+首次保存仓库设置时，插件会尝试把显示名和通知邮箱登记到所选 Git 分支，可能创建该分支。仓库读者均可看到这些信息。每个邮箱的登记记录独立存放在 `directory/people/` 下。登记不会授予项目角色，也不会向邮箱发信。
+
+打开「成员与权限」会立即检查更新。看板在前台时，正常情况下每 5 秒检查一次。新登记的同事会出现在「未列名成员」中，项目创建者可点「加入项目」设置角色。页面打开期间收到的新登记会显示提示和「新登记」标记。两组成员都能按姓名或邮箱搜索，每组先显示 30 人。
+
+在同一仓库、分支和邮箱下改名后保存，会更新团队显示名，保留本机 Git 缓存、通知偏好和项目内昵称。新设备第一次连接或其他设备刚改过名时，会保留团队已有的显示名。若仓库设置出现感叹号，请核对显示名、同步状态和 Git 写权限，确认后重新保存。
+
+`team-board configure` 返回的 `profile` 为 `registered`、`updated` 或 `unchanged` 表示登记、改名或核对成功。`different` 表示保留了团队显示名，`pending` 表示需先同步本地改动，`failed` 表示登记未同步。可用 `team-board members PID --search 邮箱` 核对。
 
 创建项目的邮箱是项目创建者。打开「成员与权限」设置角色。未列名成员默认按普通成员处理，可改成只读。角色配置只控制插件的项目操作，个人收件箱、定向消息和新建其他项目独立处理。
 
@@ -500,7 +506,7 @@ team-board report PID --csv > team-report.csv
 Office 侧栏测试运行 `python3 -B tests/office_smoke.py`，样例生成需要 openpyxl、python-docx、python-pptx 和 PyMuPDF。使用 Chrome 或带 Poppler 的 Chromium 进行 PDF 测试。
 
 侧栏预览测试运行 `python3 -B tests/preview_smoke.py`。测试额外需要 FFmpeg 生成音视频样本，安装和使用插件无需 FFmpeg。
-成员目录测试运行 `python3 -B tests/directory_smoke.py`，覆盖重名、严格模式、新邮箱确认、只读限制和键盘操作。
+成员登记与改名的双账号测试运行 `python3 -B tests/profile_smoke.py`。成员目录测试运行 `python3 -B tests/directory_smoke.py`，覆盖重名、严格模式、新邮箱确认、只读限制和键盘操作。
 
 跨项目协作测试运行 `python3 -B tests/collaboration_smoke.py`，覆盖交接、已读范围、草稿、归档回查与窄屏布局。
 
