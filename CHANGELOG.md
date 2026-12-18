@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.26.0 — 2026-12-18
+
+- Keep one assignee and select multiple CC recipients from the task form or details. Review the count on cards and identify copies in the inbox.
+- Store the list in Git across handoffs, archive and restore. Deliver one copy per person for task updates and new comments, excluding the author.
+- Use repeated `--cc` options with `create` or `change`. Use `change --clear-cc` to remove all recipients. Existing tasks start with an empty list.
+
 ## 1.25.0 — 2026-12-18
 
 - Browse archived tasks in compact rows. Filter by project, priority, blocked status or subtask, search all pages, and jump to a page.

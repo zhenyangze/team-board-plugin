@@ -94,6 +94,20 @@ Each board write commits locally and immediately tries to push all pending chang
 
 `show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks unless you enabled the background listener. Sync before changing computers.
 
+## Copy multiple teammates on a task
+
+Keep one assignee. Expand **CC recipients** under the assignee when creating or editing a task. Search by name or email and select multiple people. Click again to remove someone. Cards show the count. Click **CC** in task details to edit the list directly. Viewers can receive copies. Strict projects allow only listed members as new recipients. CC leaves project permissions and My tasks unchanged.
+
+```sh
+team-board create PID "Improve search" --owner lin@example.org --cc qa@example.org --cc ux@example.org
+team-board change TID --cc qa@example.org --cc ops@example.org
+team-board change TID --clear-cc
+```
+
+Repeat `--cc` with a full email or unique exact name. On `change` this replaces the entire list. Omit it to keep the existing list. To add someone, check `task.cc` in `team-board context TID` and include the people who should continue receiving updates. Use `--notify` for a single notification.
+
+Creation, updates, handoffs, new comments, transfers, archiving and restoration notify the current recipients through their Git inbox. Desktop alerts follow personal preferences. No external email is sent. Each event excludes the author and reaches each address once. Removing someone stops future copies and preserves their existing messages. Offline edits use the local list. Upgrade all writers to 1.26.0 or newer so older clients do not miss CC notifications.
+
 ## Edit a task and inspect previous versions
 
 With write access, the task creator, assignee, project owner and admins can edit an active task. Restore archived tasks first. **Edit history** opens the activity log where creation and subsequent edits are expandable. Saving records a Git event and notifies the creator and affected assignees except the sender. Existing tasks need no migration. Upgrade all clients to 1.20.0 or later so they can read text revisions.
