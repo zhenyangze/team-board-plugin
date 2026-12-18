@@ -226,14 +226,30 @@ def check(root, browser):
         )
         assert draft.input_value() == "尚未提交的进度"
         page.locator("#actions > .primary").click()
+        page.locator("#editor").wait_for(state="hidden")
+        updated = current()
+        assert updated["stage"] == "待验收" and updated["due"] == "2027-01-20"
+        assert not updated["conflict"]
+        assert run("context", tid)["history"][-1]["note"] == "尚未提交的进度"
+        # A competing edit to the very same field must keep the local draft.
+        page.locator(f'.card[data-id="{tid}"]').click()
+        page.locator(".taskMeta [data-id=due]").click()
+        date_field = page.locator("#fields input[name=due]")
+        date_field.fill("2027-01-24")
+        run("change", tid, "--due", "2027-01-21", "--note", "再次调整")
+        page.locator("#actions > .primary").click()
         page.locator("#error").filter(has_text="任务状态已更新").wait_for()
         assert (
-            current()["stage"] == "开发中" and draft.input_value() == "尚未提交的进度"
+            current()["due"] == "2027-01-21"
+            and date_field.input_value() == "2027-01-24"
+        )
+        page.locator("#discussionError").filter(has_text="任务状态已更新").wait_for(
+            timeout=18000
         )
         page.once("dialog", lambda d: d.accept())
         page.locator("#actions [data-id=cancel]").click()
-        page.locator(".taskMeta [data-id=due][title*='2027-01-20']").wait_for()
-        assert "调整验收时间" in page.locator("#fields").inner_text()
+        page.locator(".taskMeta [data-id=due][title*='2027-01-21']").wait_for()
+        assert "再次调整" in page.locator("#fields").inner_text()
         assert not page.locator("#discussionError").inner_text()
         print(
             "Claim, start, isolated field edits, pinned files, draft, mobile, review, return, reopen, direct transfer and stale edit protection passed"

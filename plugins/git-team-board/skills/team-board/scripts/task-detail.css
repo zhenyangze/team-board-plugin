@@ -457,3 +457,16 @@
   font-weight: 600;
   font-size: 17px;
 }
+
+.mergeField {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--edge);
+  min-width: 0;
+}
+.mergeField select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.mergeField > div:not([hidden]) {
+  margin-top: 8px;
+}

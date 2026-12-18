@@ -745,5 +745,12 @@
   "选择目标阶段": "Choose a destination stage",
   "移动任务": "Move task",
   "验收说明（选填）": "Review notes (optional)",
-  "填写退回原因": "Reason for requesting changes"
+  "填写退回原因": "Reason for requesting changes",
+  "逐项选择，可在选中后编辑。其他改动会保留。": "Choose a version for each field, then edit as needed. Other changes are preserved.",
+  "需要核对": "Needs review",
+  "空白": "Empty",
+  "合并说明": "Merge note",
+  "认领未确认，请同步后核对负责人": "Claim not confirmed. Sync and check the assignee.",
+  "任务状态已更新，保存时会核对改动。": "The task has changed. Your edits will be checked when you save.",
+  "采用版本": "Adopted version"
 }

@@ -138,19 +138,39 @@ def check(root, browser):
           s=>document.querySelector(s).scrollWidth<=document.querySelector(s).clientWidth+1)""")
         snap(page, "edit-mobile")
         title.fill("我的草稿")
-        run("li", "change", tid, "--title", "另一位成员修改了标题")
+        run("li", "change", tid, "--title", "订单确认页 · 优惠券选择")
         save.click()
         loc("#error").filter(has_text="任务状态已更新").wait_for()
         assert title.input_value() == "我的草稿"
-        assert run("li", "context", tid)["task"]["title"] == "另一位成员修改了标题"
+        assert run("li", "context", tid)["task"]["title"] == "订单确认页 · 优惠券选择"
     with board(browser, profile("wu")) as page:
         page.locator(f'.card[data-id="{tid}"]').click()
         page.locator(".taskMeta").wait_for()
         assert not page.locator(".editTask").count()
     run("lin", "pull")
     offline = remote.rename(root / "offline.git")
-    for user in ("lin", "li"):
-        run(user, "change", tid, "--description", user)
+    run(
+        "lin",
+        "change",
+        tid,
+        "--description",
+        "默认选中优惠金额最高的券。",
+        "--due",
+        "2027-01-02",
+        "--priority",
+        "P0",
+    )
+    run(
+        "li",
+        "change",
+        tid,
+        "--description",
+        "用户可以手动换券，切换后立即刷新应付金额。",
+        "--due",
+        "2027-01-03",
+        "--stage",
+        "进行中",
+    )
     offline.rename(remote)
     run("li", "sync")
     run("lin", "sync")
@@ -159,11 +179,26 @@ def check(root, browser):
         page.locator("#actions [data-id=merge]").click()
         choose = page.locator("#textChoice")
         assert choose.input_value() == ""
+        assert page.locator("[data-merge-field]").count() == 2
+        assert page.locator("#fields [name=priority],#fields [name=stage]").count() == 0
+        due = page.locator('[data-merge-field="due"]')
+        due.select_option("0")
+        assert page.locator('[name="due"]').input_value() == "2027-01-02"
+        page.locator("#status").filter(has_text="项冲突待确认").wait_for()
         values = set()
         for i in range(2):
             choose.select_option(str(i))
             values.add(page.locator("[name=description]").input_value())
-        assert values == {"lin", "li"}
+        assert values == {
+            "默认选中优惠金额最高的券。",
+            "用户可以手动换券，切换后立即刷新应付金额。",
+        }
+        assert page.locator('[name="due"]').input_value() == "2027-01-02"
+        page.fill("[name=note]", "保留原定交付日期，补充手动换券的验收要求。")
+        snap(page, "merge")
+        page.set_viewport_size(dict(width=360, height=720))
+        assert page.evaluate("""()=>['#fields','#editor','#actions'].every(
+          s=>document.querySelector(s).scrollWidth<=document.querySelector(s).clientWidth+1)""")
         page.fill("[name=description]", "合并后的验收标准")
         page.fill("[name=note]", "确认采用两个版本的要求")
         page.once("dialog", lambda d: d.accept())
@@ -173,6 +208,9 @@ def check(root, browser):
         assert (
             not merged["task"]["conflict"]
             and merged["description"] == "合并后的验收标准"
+            and merged["task"]["due"] == "2027-01-02"
+            and merged["task"]["priority"] == "P0"
+            and merged["task"]["stage"] == "进行中"
         )
     print("Task edits, history, role checks, stale drafts and offline merges passed")
 

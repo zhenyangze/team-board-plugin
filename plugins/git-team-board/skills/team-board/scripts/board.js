@@ -95,6 +95,11 @@ function showSync(synced, message = "") {
         new Date().toLocaleTimeString(locale, { hour12: false })
       : ui("已连接 · 首次保存将创建分支");
   else status.textContent = ui("正在检查远端");
+  if (synced && !data.pending && conflictCount) {
+    status.classList.add("warn");
+    status.textContent =
+      ui("已同步") + " · " + conflictCount + " " + ui("项冲突待确认");
+  }
 }
 async function sync(manual) {
   if (!data?.me) return configure();
@@ -331,6 +336,7 @@ async function api(kind, fields = {}, notice = null) {
     if (!pendingList) document.body.removeAttribute("aria-busy");
   }
 }
+let conflictCount = 0;
 let projectQuery = "",
   recent = [],
   countsByProject = new Map(),
@@ -374,6 +380,7 @@ function render(added) {
     navConnection = data.connection;
   }
   countsByProject = new Map();
+  conflictCount = 0;
   let focusCount = 0,
     mineCount = 0;
   for (const item of data.tasks) {
@@ -382,6 +389,7 @@ function render(added) {
       item.project,
       (countsByProject.get(item.project) || 0) + 1,
     );
+    if (item.conflict) conflictCount++;
     if (item.focus.length) focusCount++;
     if (!done(item) && mine(item)) mineCount++;
   }

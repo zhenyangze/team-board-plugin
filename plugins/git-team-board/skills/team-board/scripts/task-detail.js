@@ -91,9 +91,47 @@ function taskMeta(card, p) {
     </div>`;
 }
 
+const taskFieldLabels = {
+  title: "任务标题",
+  description: "任务描述",
+  stage: "进度阶段",
+  owner: "负责人",
+  priority: "优先级",
+  due: "截止日期",
+  parent: "父任务",
+  depends_on: "前置任务",
+  resources: "关联资料",
+  archive: "已归档",
+  baseline: "定稿",
+  adopted: "采用版本",
+};
+
+function simpleConflict(card) {
+  return (
+    card.conflict_fields?.length &&
+    card.conflict_fields.every((k) =>
+      ["priority", "stage", "due", "title", "description"].includes(k),
+    )
+  );
+}
+function conflictValue(head, key, p) {
+  if (key === "stage") return stageLabel(p, head.stage);
+  if (key === "priority") return priorityLabel(head.priority);
+  if (key === "due") return head.due || t("无截止日");
+  return branchText(head)[key];
+}
 function attention(card, p) {
-  if (card.conflict)
-    return `<div class="detailAlert">${t("多人同时修改，请核对后确认阶段和负责人。")}${card.heads.map((h) => `<p>${esc(h.author)} → ${esc(stageLabel(p, h.stage))} · ${esc(h.owner || t("待认领"))} · ${esc(describePlan(h))}</p>`).join("")}</div>`;
+  if (card.conflict) {
+    const label = card.conflict_fields
+      ?.map((key) => t(taskFieldLabels[key]))
+      .join("、");
+    const summary = label
+      ? t("需要核对") + " · " + label
+      : t("多人同时修改，请核对后确认阶段和负责人。");
+    if (simpleConflict(card))
+      return `<div class="detailAlert">${esc(summary)}</div>`;
+    return `<div class="detailAlert">${esc(summary)}${card.heads.map((h) => `<p>${esc(h.author)} → ${esc(stageLabel(p, h.stage))} · ${esc(h.owner || t("待认领"))} · ${esc(describePlan(h))}</p>`).join("")}</div>`;
+  }
   const alerts = [];
   if (card.blocked)
     alerts.push(
@@ -237,6 +275,61 @@ dialog.addEventListener("click", (event) => {
   if (menu && !menu.contains(event.target)) menu.open = false;
 });
 
+// Each choice fills one field only. Keep the unedited values from the
+// merged projection, including independent edits on the competing branches.
+function conflictEditor(card, p) {
+  const rows = card.conflict_fields
+    .map((key) => {
+      const name = t(taskFieldLabels[key]);
+      const options = card.heads
+        .map((h, index) => {
+          const text = conflictValue(h, key, p);
+          const preview = text.length > 85 ? text.slice(0, 85) + "…" : text;
+          return opt(
+            String(index),
+            h.author + " · " + (preview || t("空白")),
+            "",
+          );
+        })
+        .join("");
+      const editor =
+        key === "stage" || key === "priority"
+          ? `<select name="${key}" aria-label="${name}">${(key === "stage" ? p.stages : priorities).map((val) => opt(val, key === "stage" ? stageLabel(p, val) : priorityLabel(val), "")).join("")}</select>`
+          : key === "description"
+            ? `<textarea name="description" aria-label="${name}" rows="6"></textarea>`
+            : `<input aria-label="${name}" name="${key}" type="${key === "due" ? "date" : "text"}" ${key === "title" ? "required" : ""}>`;
+      return `<div class="mergeField"><label>${name}<select required data-merge-field="${key}" ${key === "description" ? 'id="textChoice"' : ""}>${opt("", t("选择要保留的版本"), "")}${options}</select></label>
+      <div hidden><label>${editor}</label></div></div>`;
+    })
+    .join("");
+  workspace.editMode = "merge";
+  $("#error").textContent = "";
+  $("#fields").innerHTML = `<div class="taskEdit">
+    <input type="hidden" name="task" value="${esc(card.id)}">
+    <h3>${t("核对冲突")}</h3><small>${t("逐项选择，可在选中后编辑。其他改动会保留。")}</small>
+    ${rows}${note(t("合并说明"))}</div>`;
+  $("#actions").innerHTML =
+    taskButton("cancel", "取消", "plain") +
+    `<button class="primary" value="change">${t("确认并合并")}</button>`;
+  enhanceEditor("change");
+  for (const choice of document.querySelectorAll("[data-merge-field]")) {
+    const key = choice.dataset.mergeField;
+    const field = $(`#fields [name="${key}"]`);
+    const box = choice.closest(".mergeField").lastElementChild;
+    choice.onchange = () => {
+      box.hidden = !choice.value;
+      if (box.hidden) return;
+      const head = card.heads[Number(choice.value)];
+      field.value = ["title", "description"].includes(key)
+        ? branchText(head)[key]
+        : head[key];
+      field.dispatchEvent(new Event("input"));
+    };
+  }
+  $("#fields").scrollTop = 0;
+  $("[data-merge-field]").focus({ preventScroll: true });
+}
+
 function taskAction(mode) {
   const w = workspace;
   if (!w) return;
@@ -250,8 +343,10 @@ function taskAction(mode) {
     const current = task(w.card.id);
     if (
       current &&
-      $("#discussionError").textContent ===
-        t("任务状态已更新，请重新打开卡片核对")
+      [
+        t("任务状态已更新，请重新打开卡片核对"),
+        t("任务状态已更新，保存时会核对改动。"),
+      ].includes($("#discussionError").textContent)
     )
       $("#discussionError").textContent = "";
     w.card = current || w.card;
@@ -261,6 +356,7 @@ function taskAction(mode) {
   }
   const card = w.card,
     p = project(card.project);
+  if (mode === "merge" && simpleConflict(card)) return conflictEditor(card, p);
   if (mode === "take") {
     if (hasDiscussionDraft()) {
       $("#discussionError").textContent = t("请先发送或取消评论草稿。");
@@ -404,23 +500,31 @@ function taskSubmission(kind, fields, evidence) {
       if (fields[key] === workspace.originalText[key]) delete fields[key];
     }
   }
-  const changes = [
+  if (mode === "merge") {
+    fields.stage ??= card.stage;
+    fields.owner ??= card.owner;
+    return kind;
+  }
+  const changes = [];
+  for (const key of [
     "title",
     "description",
-    "stage",
     "owner",
+    "stage",
     "priority",
     "due",
     "parent",
     "depends_on",
     "resources",
-  ].filter(
-    (key) =>
-      key in fields &&
-      JSON.stringify(fields[key]) !== JSON.stringify(card[key]),
-  );
+  ]) {
+    if (!(key in fields)) continue;
+    if (JSON.stringify(fields[key]) === JSON.stringify(card[key]))
+      delete fields[key];
+    else changes.push(key);
+  }
   if (mode === "handoff" && (changes.length || evidence)) kind = "change";
-  if (kind !== "change" || mode === "merge") return kind;
+  if (kind !== "change") return kind;
+  if (!evidence) fields.merge_disjoint = true;
   if (!changes.length && !evidence) {
     if (mode === "properties") {
       $("#error").textContent = t("任务内容没有变化");
@@ -431,20 +535,11 @@ function taskSubmission(kind, fields, evidence) {
     return null;
   }
   if (!fields.note?.trim()) {
-    const labels = {
-      title: "任务标题",
-      description: "任务描述",
-      owner: "负责人",
-      stage: "进度阶段",
-      priority: "优先级",
-      due: "截止日期",
-      parent: "父任务",
-      depends_on: "前置任务",
-      resources: "关联资料",
-    };
     if (!evidence) fields.automatic_note = true;
     fields.note = changes.length
-      ? t("更新任务") + " · " + changes.map((key) => t(labels[key])).join(" / ")
+      ? t("更新任务") +
+        " · " +
+        changes.map((key) => t(taskFieldLabels[key])).join(" / ")
       : t("交付成果与附件");
   }
   return kind;

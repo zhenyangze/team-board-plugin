@@ -228,7 +228,11 @@ function refreshWorkspace(detail, kind) {
   }
   $("#discussionError").textContent =
     stale && (!current || w.editMode)
-      ? t("任务状态已更新，请重新打开卡片核对")
+      ? t(
+          current && !current.conflict && w.editMode !== "merge"
+            ? "任务状态已更新，保存时会核对改动。"
+            : "任务状态已更新，请重新打开卡片核对",
+        )
       : data.pending
         ? t("已保存到本地 · 待重试")
         : "";
