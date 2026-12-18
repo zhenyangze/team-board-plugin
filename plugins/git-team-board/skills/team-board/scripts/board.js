@@ -65,7 +65,8 @@ const task = (id) =>
   archivedRows.find((t) => t.id === id) || data.tasks.find((t) => t.id === id);
 const mine = (t) => t.heads.some((e) => e.owner === data.me);
 const done = (card) => card.completed;
-function toast(text) {
+function toast(text, source = "") {
+  $("#toast").dataset.source = source;
   $("#toast").textContent = text;
   clearTimeout(timer);
   timer = setTimeout(() => ($("#toast").textContent = ""), 4000);
@@ -95,6 +96,11 @@ function showSync(synced, message = "") {
         new Date().toLocaleTimeString(locale, { hour12: false })
       : ui("已连接 · 首次保存将创建分支");
   else status.textContent = ui("正在检查远端");
+  if (synced && !data.pending && !conflictCount && profileHint()) {
+    status.classList.add("warn");
+    status.title = profileHint();
+    status.textContent = ui("已同步") + " · " + ui("成员信息待核对");
+  }
   if (synced && !data.pending && conflictCount) {
     status.classList.add("warn");
     status.textContent =
@@ -125,6 +131,7 @@ async function sync(manual) {
         alerts: "visible",
         lang: locale,
         density: data.density,
+        localName: data.config.name,
         connection: data.connection,
         revision: data.revision,
         pending: data.pending,
@@ -147,6 +154,7 @@ async function sync(manual) {
       const changed =
         result.board.revision !== data.revision ||
         result.board.today !== data.today ||
+        result.board.config.name !== data.config.name ||
         result.board.density !== data.density;
       if (
         changed &&
@@ -158,12 +166,17 @@ async function sync(manual) {
         await receiveUpdates(result.board, start);
         return;
       }
+      if (changed && $("#memberQuery")?.composing) {
+        $("#memberQuery").waiting = true;
+        return;
+      }
       // Keep the card's original state heads while its draft is open.
       if (
         changed &&
         (dialog.open ||
           $("#preview").open ||
-          document.activeElement?.type === "search")
+          (document.activeElement?.type === "search" &&
+            document.activeElement.id !== "memberQuery"))
       ) {
         $("#status").textContent = ui("收到更新 · 编辑结束后刷新");
         return;
@@ -294,7 +307,8 @@ async function api(kind, fields = {}, notice = null) {
       return;
     }
     if (dialog.open) dialog.close();
-    if (data && data.connection !== result.board.connection) {
+    const switched = data && data.connection !== result.board.connection;
+    if (switched) {
       view = "";
       query = filter = "";
       clearNotice();
@@ -303,7 +317,7 @@ async function api(kind, fields = {}, notice = null) {
     }
     data = result.board;
     language();
-    if (kind === "project" || kind === "configure") {
+    if (kind === "project" || (kind === "configure" && switched)) {
       panel = "board";
       resetLibrary();
       facet = "";
@@ -372,6 +386,8 @@ function drawProjects() {
 }
 function render(added) {
   cancelList();
+  if ($("#memberQuery") && panel !== "members") newProfiles.clear();
+  trackMembers();
   archivedRows = [];
   const c = data.config;
   if (navConnection !== data.connection) {
@@ -425,7 +441,14 @@ function render(added) {
   }
   $("#projectList").scrollTop = previousTop;
   $("#account").innerHTML =
-    btn("configure", icon("settings") + ui("仓库设置")) +
+    btn(
+      "configure",
+      icon("settings") +
+        ui("仓库设置") +
+        (profileHint()
+          ? `<span class="profileWarning" title="${esc(profileHint())}" aria-label="${esc(profileHint())}">!</span>`
+          : ""),
+    ) +
     `<div class="person">${avatar(c.name)}<div>${esc(c.name)}<br><small>${esc(c.email)}</small></div></div>`;
   $("#branch").innerHTML =
     icon("branch") +
@@ -922,7 +945,10 @@ function configure() {
       ) +
       "</small>" +
       input(ui("看板专用分支"), "branch", c.branch, "required") +
-      input(ui("显示名"), "name", c.name, "required") +
+      input(ui("显示名"), "name", c.name, "required maxlength=80") +
+      (profileHint()
+        ? `<small class="warn">${esc(profileHint())}</small>`
+        : "") +
       input(ui("通知邮箱"), "email", c.email, "type=email required") +
       "<small>" +
       ui("保存后会将姓名和邮箱登记到团队 Git 目录，仓库成员可见。") +
@@ -963,6 +989,8 @@ $("form").onsubmit = (e) => {
     return;
   }
   if (!validateTextFields($("#fields"))) return;
+  if (kind === "configure")
+    fields.expected_profile = data.directory[data.me] || null;
   if (fields.stages) fields.stages = fields.stages.split(/[,，]/);
   if ("notify" in fields)
     fields.notify = fields.notify.split(/[,，\s]+/).filter(Boolean);
@@ -1187,6 +1215,7 @@ document.addEventListener("click", (e) => {
       panel = id;
       resetLibrary();
       render();
+      if (panel === "members" && !polling) schedule(0);
       break;
     case "libBack":
       ({ folder, listing } = libraryHistory.pop());

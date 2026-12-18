@@ -11,6 +11,7 @@ import alerts
 import prototypes
 import languages
 import library
+import settings
 import threading
 import updater
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -205,6 +206,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         and payload.get("today") == date.today().isoformat()
                         and payload.get("density") == languages.density()
                         and result["revision"] == payload.get("revision")
+                        and payload.get("localName") == settings.load()["name"]
                         and result["synced"]
                         and not payload.get("pending")
                     )

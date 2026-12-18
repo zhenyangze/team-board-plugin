@@ -106,3 +106,59 @@
     flex-wrap: wrap;
   }
 }
+#memberRows h3 {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 16px 0 8px;
+}
+.newProfile,
+.profileWarning {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  padding: 2px 7px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.profileWarning {
+  color: var(--muted);
+  border: 1px solid currentColor;
+}
+.tabs [data-id="members"] {
+  position: relative;
+}
+.newMemberDot {
+  position: absolute;
+  right: 1px;
+  top: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.memberHeader,
+.memberSettings {
+  max-width: 880px;
+}
+.memberSettings {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.memberSettings .entry {
+  margin: 0;
+  padding: 12px 14px;
+  gap: 8px;
+}
+.memberSettings .entry > div:first-child {
+  flex: 1 1 160px;
+}
+.memberSettings button,
+.memberRow button {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+#toast {
+  pointer-events: none;
+}

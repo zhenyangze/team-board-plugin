@@ -60,7 +60,15 @@ function tabs(p) {
       ["members", "成员与权限"],
     ]
       .map(([id, name]) =>
-        btn("panel", t(name), id, panel === id ? "chosen" : "plain"),
+        btn(
+          "panel",
+          t(name) +
+            (id === "members" && panel !== id && newProfiles.size
+              ? `<span class="newMemberDot" aria-label="${t("团队新登记成员")} · ${newProfiles.size}"></span>`
+              : ""),
+          id,
+          panel === id ? "chosen" : "plain",
+        ),
       )
       .join("") +
     "<small>" +
@@ -330,12 +338,14 @@ function leaveDraft() {
 $("#editor form").addEventListener("input", () => (dialog.dataset.dirty = "1"));
 
 const ui = t;
-fetch("/en.json")
-  .then((res) => res.json())
-  .then((dict) => {
-    translations = dict;
-    api("show");
-  });
+document.addEventListener("DOMContentLoaded", () => {
+  fetch("/en.json")
+    .then((res) => res.json())
+    .then((dict) => {
+      translations = dict;
+      api("show");
+    });
+});
 let since = "",
   until = "",
   reportGeneration = 0;

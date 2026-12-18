@@ -189,51 +189,129 @@ function initOwnerPicker(p) {
   validate();
 }
 
+// Compare successive snapshots in this browser only. Opening a repository
+// for the first time should not announce the entire directory as new.
+let previousDirectory, directoryConnection;
+const newProfiles = new Set();
+function trackMembers() {
+  const next = data.directory;
+  if (directoryConnection !== data.connection) {
+    newProfiles.clear();
+    directoryConnection = data.connection;
+  } else if (previousDirectory && previousDirectory !== next) {
+    let added = 0;
+    for (const email of Object.keys(next)) {
+      if (email !== data.me && !Object.hasOwn(previousDirectory, email)) {
+        newProfiles.add(email);
+        added++;
+      }
+    }
+    if (
+      added &&
+      !busy &&
+      !dialog.open &&
+      (panel !== "members" || $("#memberQuery")?.value)
+    )
+      toast(t("团队新登记成员") + " · " + added, "members");
+  }
+  previousDirectory = next;
+}
+
+function profileHint() {
+  if (!data.me) return "";
+  const name = data.directory[data.me];
+  if (!name) return t("尚未登记到团队目录，请检查写权限后重新保存。");
+  if (name !== data.config.name)
+    return t("团队显示名与本机不同，保存前请核对。") + " " + name;
+  return "";
+}
+
 function members(p) {
   const manage = p.role === "owner",
     strict = p.assignment_mode === "strict";
+  if ($("#toast").dataset.source === "members" && !$("#memberQuery")?.value)
+    $("#toast").textContent = "";
   const rows = memberRows(p);
+  const old = $("#memberQuery");
+  const keep = old?.dataset.project === p.id;
+  const focused = keep && document.activeElement === old;
+  const limits = keep ? old.limits : [30, 30];
+  const groups = [
+    [t("未列名成员"), rows.filter((r) => !r.listed).reverse()],
+    [t("项目成员"), rows.filter((r) => r.listed)],
+  ];
+  for (const [, people] of groups)
+    people.sort(
+      (a, b) =>
+        Number(newProfiles.has(b.email)) - Number(newProfiles.has(a.email)),
+    );
+
   $("#page").innerHTML =
     tabs(p) +
-    `<div class="between"><h1>${esc(p.name)}</h1>${manage ? btn("role", t("设置成员"), "", "primary") : ""}</div>
+    `<div class="between memberHeader"><h1>${esc(p.name)}</h1>${manage ? btn("role", t("设置成员"), "", "primary") : ""}</div>
     <p class="summary">${t("角色用于防误操作。Git 仓库权限决定实际读写范围。")}</p>
-    <div class="entry between memberPolicy"><div><strong>${t("任务分配模式")} · ${t(strict ? "严格" : "普通")}</strong>
+    <div class="memberSettings"><div class="entry between memberPolicy"><div><strong>${t("任务分配模式")} · ${t(strict ? "严格" : "普通")}</strong>
     <small>${t(strict || p.default_role === "viewer" ? "仅可选择已列名的可写项目成员" : "可选择团队成员，也可确认使用新邮箱")}</small></div>
     ${manage ? btn("assignmentMode", t("修改")) : ""}</div>
-    <div class="entry between"><strong>${t("未列名成员")}</strong><div class="row">${roleLabel(p.default_role)} ${manage ? btn("role", t("修改"), "*") : ""}</div></div>
-    <div class="between memberSearch"><h2>${t("成员目录")}</h2><input type="search" id="memberQuery" aria-label="${t("按姓名或邮箱搜索")}" placeholder="${t("按姓名或邮箱搜索")}"></div>
+    <div class="entry between"><strong>${t("未列名成员的默认角色")}</strong><div class="row">${roleLabel(p.default_role)} ${manage ? btn("role", t("修改"), "*") : ""}</div></div></div>
+    <div class="between memberSearch"><h2>${t("成员目录")} · ${rows.length}</h2><input type="search" id="memberQuery" data-project="${esc(p.id)}" aria-label="${t("按姓名或邮箱搜索")}" placeholder="${t("按姓名或邮箱搜索")}"></div>
     <div id="memberRows"></div>
     <p class="muted">${t("创建者管理角色，管理员管理所有任务，成员管理自己创建或负责的任务，只读成员可查看和下载。")}</p>`;
-  let limit = 30;
-  function draw() {
-    const hits = rows.filter((r) =>
-      matchesMember(r, $("#memberQuery").value.trim()),
+  const search = $("#memberQuery");
+  if (keep) {
+    search.value = old.value;
+    search.setSelectionRange(
+      old.selectionStart,
+      old.selectionEnd,
+      old.selectionDirection,
     );
-    $("#memberRows").innerHTML =
-      hits
-        .slice(0, limit)
-        .map(
-          (r) => `<div class="entry memberRow">
-      ${memberInfo(r)}
-      <small>${r.listed ? roleLabel(r.role) : t("未列名成员")}</small>
-      ${manage && r.role !== "owner" ? btn("role", t(r.listed ? "修改" : "加入项目"), r.email) : ""}</div>`,
-        )
-        .join("") || `<p class="muted">${t("未找到成员")}</p>`;
-    if (hits.length > limit) {
-      const more = document.createElement("button");
-      more.textContent = t("加载更多");
-      more.onclick = () => {
-        limit += 30;
-        draw();
-      };
-      $("#memberRows").append(more);
-    }
   }
-  $("#memberQuery").oninput = () => {
-    limit = 30;
+  search.oncompositionstart = () => (search.composing = true);
+  search.oncompositionend = () => {
+    search.composing = false;
+    if (search.waiting) schedule(0);
+  };
+  search.limits = limits;
+  function draw() {
+    const list = $("#memberRows");
+    list.replaceChildren();
+    const q = search.value.trim();
+    groups.forEach(([label, people], index) => {
+      const hits = q ? people.filter((r) => matchesMember(r, q)) : people;
+      if (!hits.length) return;
+      const group = document.createElement("section");
+      group.innerHTML =
+        `<h3>${label} · ${hits.length}</h3>` +
+        hits
+          .slice(0, limits[index])
+          .map(
+            (r) => `<div class="entry memberRow">
+      ${memberInfo(r)}
+      ${newProfiles.has(r.email) ? `<span class="newProfile">${t("新登记")}</span>` : ""}
+      ${r.listed ? `<small>${roleLabel(r.role)}</small>` : ""}
+      ${manage && r.role !== "owner" ? btn("role", t(r.listed ? "修改" : "加入项目"), r.email) : ""}</div>`,
+          )
+          .join("");
+      if (hits.length > limits[index]) {
+        const more = document.createElement("button");
+        more.textContent = t("加载更多");
+        more.onclick = () => {
+          limits[index] += 30;
+          draw();
+        };
+        group.append(more);
+      }
+      list.append(group);
+    });
+    if (!list.childElementCount)
+      list.innerHTML = `<p class="muted">${t("未找到成员")}</p>`;
+  }
+  search.oninput = () => {
+    limits.fill(30);
     draw();
   };
   draw();
+  if (focused) search.focus({ preventScroll: true });
 }
 function editAssignmentMode(p) {
   modal(
