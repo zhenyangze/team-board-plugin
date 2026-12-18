@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "git-team-board",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "description": "Track projects on a shared Git branch. When you ask Codex to work on a board task, it records progress, blockers, review requests, and verified deliveries with files and commit references. Resume a teammate's work from Codex, the browser, or the CLI. Supports English and Simplified Chinese.",
   "extensions": {
     "com.openai": {

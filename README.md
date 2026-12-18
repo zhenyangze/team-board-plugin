@@ -291,7 +291,18 @@ team-board alerts --background off --desktop off --sound off
 
 ### Message list
 
-Inbox and archive lists load 30 entries at a time. Search includes entries beyond the loaded page. Select a notification title to open its task or comment. Select the message preview to read the full text. The dot marks unread messages.
+**Archive** groups tasks by month, newest months first. Each page replaces the previous 30 rows. Type a page number and press Enter to jump directly. Filter by project, priority, blocked status or subtask. Search all pages by title, ID, assignee, project or latest summary. Select a row for details or use its copy button for context.
+
+<details>
+<summary>View archive pagination</summary>
+
+![Compact archived task list with project filter and page navigation](docs/screenshots/en/archive.png)
+
+</details>
+
+New archives store compact summaries in Git under `links/`. The browser reads a page of summaries, then fetches the selected task and history on demand. Older archives need no migration. The first text or priority search may read older cards in bounded batches to cache missing summaries in memory. Changing the archive tree or restarting the server clears that cache. The CLI retains full output for `show --archived`.
+
+Inbox lists load 30 entries at a time. Search includes entries beyond the loaded page. Select a notification title to open its task or comment. Select the message preview to read the full text. The dot marks unread messages.
 
 **My tasks** shares the project board's Compact or Standard setting. Each column loads and scrolls independently. The first stage maps to Open, recognized review stages to In review, and other intermediate stages to In progress. Done uses the project completion rules. The card keeps the project and original stage. On narrow screens, select a stage above the cards to jump to its column.
 

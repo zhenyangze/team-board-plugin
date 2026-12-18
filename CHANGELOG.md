@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.25.0 — 2026-12-18
+
+- Browse archived tasks in compact rows. Filter by project, priority, blocked status or subtask, search all pages, and jump to a page.
+- Keep only 30 summaries in the browser. Reuse the filtered order and fetch individual archive cards for details and restoration.
+- Read existing archives without migration. Cache compact summaries from older cards in bounded batches for search.
+
 ## 1.24.0 — 2026-12-18
 
 - Check for new registrations when opening Access. Highlight new teammates and keep search, focus and pagination during sync.
