@@ -524,7 +524,13 @@ Local settings live in `~/.config/git-team-board/settings.json`. Each connection
 
 The board reads active summaries and your inbox. Each column displays 30 cards at a time. Search covers task ID, title, assignee, project, and latest summary. Opening a card loads its history. The browser fetches file contents on demand. The initial Git fetch still includes branch history and file blobs. Large histories, inbox indexes, and active card counts affect sync and load times.
 
-Writes check the previous Git reference and rebuild changed paths. Concurrent sync merges new events and recomputes affected cards. When another writer pushes first, sync tries up to three times. Avoid force pushes and manual history rewrites.
+Writes check the previous Git reference and rebuild changed paths. After a competing push, sync waits for a short randomized interval and tries up to three times in total. Avoid force pushes and manual history rewrites.
+
+Two people can change a task's priority and stage independently. The browser submits changed fields only. If someone has already changed the same field, your unsaved draft stays open. When separate histories meet, the board checks the parent events for each field and keeps independent edits. An approved version, assignment, archive or dependency change may require extra review. Upgrade all clients to 1.23.0 or later for consistent behavior. Existing conflicts remain available for review.
+
+**Review conflict** lets you choose and edit conflicting titles, descriptions, stages, priorities or due dates separately. Other changes stay in place. The sync indicator shows how many active cards still need review. In the CLI, check `task.conflict_fields` in `context`. Explicit `--expected` values still require an exact match. Repeat the option for every current head, even after automatic merging.
+
+The first claim accepted by Git wins. A rejected claim never enters the offline retry queue. If a push result is uncertain, sync and check the current assignee before trying again.
 
 If a card shows competing states, both histories remain available and other tasks keep syncing. A project owner, admin, task creator, or assignee can review the alternatives and save a resolution. With `change`, supply both `--stage` and `--owner`, any conflicting planning fields, and a note explaining the decision. Resolve an archive conflict on the active task first, then archive again if needed.
 

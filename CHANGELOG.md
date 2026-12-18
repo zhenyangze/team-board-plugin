@@ -2,6 +2,13 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.23.0 — 2026-12-18
+
+- Merge independent changes to the same task across Git histories. Keep the original events and show conflicting fields in the CLI and browser.
+- Preserve drafts when a teammate edits the same field. Review conflicting titles, descriptions, stages, priorities and dates separately.
+- Publish a claim before recording local success, including a claim through **Start**. Retry competing pushes with a short randomized delay and recheck permissions on exclusive actions.
+- Fetch the latest archive state before restoring a task from the CLI.
+
 ## 1.22.0 — 2026-12-17
 
 - Drag editable cards between columns on a project board or in My tasks. Scroll at the edges, see the destination highlighted and find the moved card even in a long column.

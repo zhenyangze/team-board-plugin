@@ -110,7 +110,7 @@ Track authorized subtasks independently. Record each verified child's outcome on
 - Create a task with `team-board create PID TITLE --owner EMAIL --note "Acceptance criteria"`. Omit `--owner` to leave it open for someone to claim. Apply the portable file steps above for both message attachments and designated local inputs.
 - Use `team-board claim TID [--note TEXT]` to claim unassigned work online. Assignments take effect immediately, including older requests. Keep the stage and unread messages unchanged on transfer. Only if the user explicitly requests a manual receipt, verify `handoff.id` and run `team-board accept TID --assignment HANDOFF_ID [--note TEXT]` online. This notifies the sender and task creator.
 - Append formal context with `team-board note TID --note TEXT`. Update progress or transfer ownership with `team-board change TID --stage STAGE --owner EMAIL --note TEXT`. Include only requested changes. Use the project's exact stored stage names. Record the actual outcome, evidence, verification, remaining issues, and next owner when known.
-- If `conflict` is true, show the competing states. Once the intended resolution is clear, submit the selected stage and owner together with any conflicting planning fields and a reason. Keep independent work intact.
+- Independent edits can merge automatically. Multiple head IDs alone do not imply a conflict. If `conflict` is true, inspect `conflict_fields` where available and compare the competing values in the history. Once the intended resolution is clear, pass one `--expected` per current head, the stage, owner, conflicting fields and a reason. Keep independent work intact. After an uncertain claim, sync and verify the owner before retrying.
 
 ## Plan subtasks and dependencies
 
