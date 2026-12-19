@@ -464,6 +464,10 @@ Saving repository settings attempts to register your display name and email in G
 
 Opening **Access** checks for updates immediately. A visible board normally checks every five seconds. New registrations received while the board is open get a badge. Find new teammates under **Unlisted members** and use **Add to project** as the project owner to assign a role. Search both groups by name or email. Each group initially shows 30 people.
 
+**Past participant** identifies unlisted people from this project's task history, including archived tasks, previous assignees, CCs, discussions, mentions and uploads. Direct messages alone do not add a person. Rows are deduplicated by email. Project aliases take precedence over registered names, then historical author names. Search by alias, registered name or email. Strict assignment still requires explicit membership.
+
+Missing profile entries after a merge are recovered from Git history on read. The next normal commit restores the missing directory files using their original Git objects. Reading the list does not create a commit or notify anyone. The first read builds a local participant index. Subsequent reads process added history only. The index contains no task bodies, attachments or role assignments.
+
 Saving a new display name for the same repository, branch and email updates the Git directory while keeping your cache, alert preferences and project aliases. A new device or a concurrent rename preserves the existing team name. If you see a warning in Repository settings, check the name, sync status and Git write access before saving again.
 
 The `profile` field from `team-board configure` reports `registered`, `updated` or `unchanged` on success. Review the team name for `different`, sync local work for `pending`, or check the connection and Git write access for `failed`. Verify with `team-board members PID --search EMAIL`.

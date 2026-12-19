@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.28.1 — 2026-12-19
+
+- Recover missing team registrations from Git history and restore their original directory entries on the next write, including merges.
+- Include project participants from active and archived work in Access, assignee and CC searches and the CLI. Preserve project aliases, role checks and strict assignment.
+- Cache participant summaries locally and process new events incrementally.
+
 ## 1.28.0 — 2026-12-19
 
 - Add optional project auto-archiving under Access and through the `auto-archive` CLI command. Keep existing projects off until an owner or administrator enables retention.
