@@ -86,7 +86,7 @@ team-board show --mine
 team-board show --task TID
 team-board change TID --stage Development --note "Reproduced the delay. Checking the index."
 team-board note TID --note "Regression cases live in tests/search" --notify qa@example.org
-team-board change TID --stage Review --owner qa@example.org --note "Search fix ready for retest"
+team-board change TID --owner qa@example.org --note "Please retest the search fix"
 team-board sync
 ```
 
@@ -251,12 +251,35 @@ team-board progress TID start --note "Reproduce the search timeout"
 team-board progress TID milestone --note "Reproduced on large catalogs and added a regression test"
 team-board progress TID blocked --note "Staging is down. Waiting for a new test window."
 team-board progress TID resume --note "Staging is back. Rerunning the tests."
-team-board progress TID review --summary "Search fix ready" --verification "Regression test passed" --file ./report.pdf --next-steps "QA to verify large catalogs"
+team-board progress TID review --outcome fixed --changes "search.py uses the correct index" --summary "Search fix ready" --verification "Regression test passed" --file ./report.pdf --next-steps "QA to verify large catalogs"
 ```
 
 - `context` returns `me` and suggested `workflow` columns. The CLI matches common English and Chinese stage names. Missing or ambiguous matches keep the current column and add a labeled record. Use an exact intermediate column such as `--stage "Peer check"` for a custom transition. A blocker record leaves dependencies intact.
-- `review` keeps the task open and preserves the assignee. It supports the same evidence options as `complete`. After required approval and checks, Codex uses `complete` for a finished task. Review is a skill instruction, not a server-enforced approval gate.
+- `progress TID review`, `submit` and legacy `complete` all request human acceptance and leave the task open with the same assignee. Codex stops at submission.
 - For long-running work, pass `--expected HEAD_ID` for each current `task.heads[].id`. Reread the card after state changes. Check `synced` after every write. If a write is pending, use `team-board sync` instead of repeating it.
+
+## From a short title to human acceptance
+
+Create a task with just a title. Choose **Fix issues found**, **Report only** or **Custom** now or later. Optional acceptance criteria have editable local suggestions. Append a suggestion to keep your original text. Investigation can start immediately. The creator or a project administrator must confirm a goal before submission. Existing tasks keep their state.
+
+1. Submit the result and verification. A fix needs changed files and edits or a commit reference. Record findings as progress if work remains. Include reproduction attempts when an issue cannot be reproduced.
+2. The creator or a project administrator checks the evidence and criteria, then confirms acceptance online or requests changes with a reason. Accepting a report only acknowledges the report. Projects without a unique review stage show a pending review in the current column.
+3. A decision applies only to the current submission. State edits such as changing the goal invalidate that submission. Reports credit accepted work to its submitter.
+
+```sh
+team-board create PID "Check translations" --owner lin@example.org
+team-board context TID
+team-board change TID --goal fix --criteria "Switch languages without untranslated dialog text"
+# Assignee
+team-board context TID
+team-board submit TID --outcome fixed --changes "dialog.ts uses translation keys" --summary "Fixed dialog labels" --verification "Switched both ways between English and Chinese"
+# Human reviewer — inspect the evidence, use task.review_id for REVIEW_ID and choose one
+team-board context TID
+team-board approve TID --expected REVIEW_ID --confirm
+team-board reject TID --expected REVIEW_ID --note "Settings still has an untranslated label"
+```
+
+Use `--goal fix` with `--outcome fixed` or `not-reproduced`, `--goal report` with `report`, and custom goal text with `delivered`. Upgrade all writers to 1.27.0 or later. Plugin roles help prevent mistakes. Older clients and direct Git writes can bypass these checks.
 
 ## Deliver work and resume a task
 
@@ -270,12 +293,12 @@ To change the stage at the same time, click the stage at the top of the task, ch
 
 ```sh
 team-board context TID
-team-board complete TID --summary "Search shipped" --context ./handoff.md --verification "32 checks passed" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
+team-board submit TID --outcome fixed --summary "Search shipped" --context ./handoff.md --verification "32 checks passed" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
 team-board handoff OTHER_TID --to qa@example.org --summary "Ready for QA" --next-steps "Verify mobile layout" --resource RID
 team-board context TID --with-files --output ./delivery-copy
 ```
 
-- `complete` uses the final project stage and retains the assignee. `handoff` transfers ownership immediately while keeping the current stage. Both keep existing links and append repeated `--resource` and `--file` entries. Optional text fields include `--decisions`, `--remaining` and `--next-steps`. Each text field accepts up to 30,000 characters. `--context` reads UTF-8 text into the record. Use `--file` to attach the original.
+- `submit` requests review and retains the assignee. `handoff` transfers ownership immediately while keeping the current stage. Both keep existing links and append repeated `--resource` and `--file` entries. Use `--decisions` and `--next-steps` as needed. Record `--remaining` on progress or handoffs. Each text field accepts up to 30,000 characters. `--context` reads UTF-8 text into the record. Use `--file` to attach the original.
 - A single local Git commit contains the state, delivery record, uploaded files and notification entries. Failed validation leaves the previous board revision intact. Pending delivery requires `team-board sync`. Check `synced` before relying on remote availability. To guard a long-running task, pass `--expected HEAD_ID` for each `task.heads[].id` from the context you reviewed. Otherwise the CLI checks its cached task heads against newly pulled changes.
 - `--commit` accepts repeated hexadecimal references. Without `--code-repo` they are recorded as supplied. With an explicit source worktree the CLI resolves the commits (default HEAD) and records the local repository name, current branch, and up to 100 changed file paths. It leaves source files and remotes alone. Review path names before sharing.
 - `context` returns task details, relationships, history, current comments, and resource metadata. Match `last_delivery_id` to a history entry for its `delivery` fields. Add `--cached` for an offline read. `--with-files` downloads current links, delivery attachments and visible comment files to a fresh directory, prefixing names with resource IDs. An optional `--output` path must be new. Linked folders are listed without copying their contents.
@@ -356,7 +379,7 @@ Archiving a message affects only your inbox. Archiving a task removes it from ac
 
 On a project board or in **My tasks**, drag an editable card to another column. Hold near an edge to scroll. Press Esc to cancel. You can still click a card to edit its stage. The assignee stays the same.
 
-Dropping on a review stage opens a form for optional notes and attachments. To request changes, drag the card back and give a reason. If several stages map to **In progress**, choose the exact one. If a stage is unavailable, the board explains why.
+Dropping on a review stage opens the result and verification form with optional attachments. Dropping on the last stage requires a reviewer to confirm a pending submission. To request changes, drag the card back and give a reason. If several stages map to **In progress**, choose the exact one. If a stage is unavailable, the board explains why.
 
 Dragging requires a connection. The board checks the latest task version and updates the column after Git accepts the move. A rejected move is never queued for retry. If the connection drops during publication, sync to confirm the result before trying again.
 

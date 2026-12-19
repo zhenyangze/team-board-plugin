@@ -2,6 +2,13 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.27.0 — 2026-12-19
+
+- Create a task with only a title. Choose a fix, a report or a custom goal now or before submission. Optional acceptance criteria include editable suggestions.
+- Submit evidence through the UI, drag and drop, `submit`, `progress … review` or legacy `complete`. These actions leave the task open until the creator or an administrator reviews the current submission.
+- Approve online or return with a reason. A stale decision cannot close a newer version. Count accepted work for the submitter and preserve the reviewer's identity in history.
+- Existing tasks keep their state. Upgrade all writers to use the same checks.
+
 ## 1.26.0 — 2026-12-18
 
 - Keep one assignee and select multiple CC recipients from the task form or details. Review the count on cards and identify copies in the inbox.

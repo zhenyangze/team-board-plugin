@@ -167,12 +167,35 @@ team-board progress TID start --note "复现搜索超时"
 team-board progress TID milestone --note "已在大目录复现，补了回归测试"
 team-board progress TID blocked --note "测试环境不可用，等待恢复后复测"
 team-board progress TID resume --note "环境已恢复，开始复测"
-team-board progress TID review --summary "搜索修复待验收" --verification "回归测试通过" --file ./report.pdf --next-steps "请用大目录验收"
+team-board progress TID review --outcome fixed --changes "search.py 修正索引查询" --summary "搜索修复待验收" --verification "回归测试通过" --file ./report.pdf --next-steps "请用大目录验收"
 ```
 
 - `context` 返回当前身份 `me` 和建议阶段 `workflow`。命令会匹配常见中英文阶段名。没有匹配列或匹配到多列时，保留当前列并追加带标签的记录。已明确自定义流程时，可用 `--stage "同事复核"` 指定项目已有的中间列。记录阻塞不会修改任务依赖。
-- `review` 保留负责人和未完成状态，支持与 `complete` 相同的交付参数。需要人工验收时，Skill 会等到确认通过且必要检查完成后再执行 `complete`。这条规则由 Skill 执行，Git 服务端没有强制审批。
+- `progress TID review`、`submit` 和兼容命令 `complete` 都会提交验收，保留负责人和未完成状态。Codex 送审后等待人工确认。
 - 长任务建议为每个当前 `task.heads[].id` 传入一次 `--expected HEAD_ID`，状态变化后重新读取。每次写入都要检查 `synced`。已保存但尚未推送时，运行 `team-board sync`，避免重复提交。
+
+## 从一句话到人工验收
+
+只写「检查翻译问题」也可以创建任务。可以当场点「发现问题就修复」「只交检查报告」或「自己写」。展开「补充验收标准」可以查看本地建议，点击「追加到原文」后仍能编辑。未选目标可以先排查，送审前请创建者或项目管理员确认。旧任务保留原状态。
+
+1. 负责人打开「提交验收」，填写实际结果和验证记录。修复任务需写清改了哪些文件或提供提交编号。只查到问题时用「更新进度」。未复现时附复现步骤，交给人核对。
+2. 创建者或项目管理员核对本次交付和验收标准，勾选确认后才计为完成。需要返工时用「更多 → 退回修改」并写明原因。验收报告只表示收下报告。项目没有唯一的验收列时，任务留在原列并标记待验收。
+3. 验收绑定本次提交。改目标等任务状态变更会使原送审失效。重新提交后，旧确认也无法通过。报表将已通过的工作计给提交人。
+
+```sh
+team-board create PID "检查翻译问题" --owner lin@example.org
+team-board context TID
+team-board change TID --goal fix --criteria "切换语言后弹窗不再漏译"
+# 负责人读取最新任务并提交
+team-board context TID
+team-board submit TID --outcome fixed --changes "dialog.ts 改用翻译键" --summary "已修复弹窗漏译" --verification "中英文双向切换通过"
+# 验收人查看交付内容，用 task.review_id 替换 REVIEW_ID，以下二选一
+team-board context TID
+team-board approve TID --expected REVIEW_ID --confirm
+team-board reject TID --expected REVIEW_ID --note "设置页还有一处漏译"
+```
+
+`--goal fix` 对应 `--outcome fixed` 或 `not-reproduced`，`--goal report` 对应 `report`，自定义文字目标对应 `delivered`。仍有遗留问题时先记录进度。通过和退回均需联网。请所有写入端升级到 1.27.0 或更高版本。插件角色用于防误操作，旧客户端或直接写 Git 仍可能绕过检查。
 
 ## 任务交付与接手
 
@@ -186,12 +209,12 @@ team-board progress TID review --summary "搜索修复待验收" --verification 
 
 ```sh
 team-board context TID
-team-board complete TID --summary "搜索优化已上线" --context ./handoff.md --verification "32 项检查通过" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
+team-board submit TID --outcome fixed --summary "搜索优化已上线" --context ./handoff.md --verification "32 项检查通过" --file ./report.pdf --file ./results.csv --code-repo ./source --commit abc1234
 team-board handoff OTHER_TID --to qa@example.org --summary "等待验收" --next-steps "复查移动端布局" --resource RID
 team-board context TID --with-files --output ./delivery-copy
 ```
 
-- `complete` 进入项目最后一列并保留负责人。`handoff` 保留当前阶段、立即改派给新负责人。两者都会保留已有资料，可重复使用 `--resource` 和 `--file` 追加。可选字段包括 `--decisions`、`--remaining` 和 `--next-steps`。每个文字字段最多 30000 字符。`--context` 读取 UTF-8 说明正文，要保留文件原件请使用 `--file`。
+- `submit` 提交验收并保留负责人。`handoff` 保留当前阶段、立即改派给新负责人。两者都会保留已有资料，可重复使用 `--resource` 和 `--file` 追加。可选字段包括 `--decisions` 和 `--next-steps`。在进度或交接时用 `--remaining` 记录遗留问题。每个文字字段最多 30000 字符。`--context` 读取 UTF-8 说明正文，要保留文件原件请使用 `--file`。
 - 任务状态、交付记录、附件和通知索引在一次 Git 提交中保存。校验失败时看板版本保持不变。检查 `synced`，离线待传时只需运行 `team-board sync`。长任务可为最近核对过的每个 `task.heads[].id` 传入 `--expected HEAD_ID`，避免覆盖中途改派。默认会比较本地缓存和最新拉取的任务版本。
 - `--commit` 可重复传入十六进制提交编号。未指定代码仓库时只记录编号。传入 `--code-repo` 指定代码仓库根目录后，命令会核对提交，默认读取 HEAD，同时记录仓库目录名、当前分支和最多 100 个变更路径。不会修改代码仓库或上传其源文件。交付前请检查路径是否适合共享。
 - `context` 汇总任务详情、关联任务、历史、当前评论和资料清单。用 `last_delivery_id` 匹配历史中的交付记录，`delivery` 保存详细信息。加 `--cached` 可离线读取。`--with-files` 将当前关联文件、历史交付附件和有效评论附件下载到新目录，文件名前加资料编号。`--output` 指定的目录必须尚不存在。关联文件夹只列出入口，不递归下载。
@@ -223,7 +246,7 @@ team-board show --mine
 team-board show --task TID
 team-board change TID --stage 开发 --note "已复现，正在检查索引"
 team-board note TID --note "回归样例在 tests/search" --notify qa@example.org
-team-board change TID --stage 验收 --owner qa@example.org --note "已完成开发，请复测"
+team-board change TID --owner qa@example.org --note "请协助复测"
 team-board message --notify qa@example.org --note "请确认验收窗口"
 team-board inbox --unread
 team-board read MID
@@ -368,7 +391,7 @@ PID、TID、CID、RID 分别是项目、任务、评论和资料的完整编号�
 
 在项目看板或「我的任务」中，用鼠标将有编辑权限的卡片拖到另一列。停在边缘可自动滚动，按 Esc 可取消。拖动会保留原负责人，也可以继续点击卡片修改进度。
 
-拖到「待验收」时可以补充说明和附件。从验收列退回修改时需填写原因。如果「我的任务」的「进行中」对应多个项目阶段，松手后可选择具体阶段。无法移入的列会提示原因。
+拖到「待验收」时填写交付结果与验证记录，可附文件。拖到「已完成」也需有权验收的人确认本次提交。从验收列退回修改时需填写原因。如果「我的任务」的「进行中」对应多个项目阶段，松手后可选择具体阶段。无法移入的列会提示原因。
 
 拖动需要联网。看板会核对任务最新版本，Git 接受提交后才会更新卡片位置。被拒绝的移动不会排队重试。若推送途中断线，请先同步确认结果。
 
