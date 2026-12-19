@@ -7,6 +7,7 @@ import json
 import shutil
 from datetime import date
 import secrets
+import sys
 import alerts
 import prototypes
 import languages
@@ -19,7 +20,9 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 
 
-def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
+def serve(
+    snapshot, action, open_browser=False, *, port=0, token=None, maintenance=None
+) -> None:
     token = token or secrets.token_urlsafe(32)
     lock = threading.Lock()
     sessions = prototypes.Sessions()
@@ -251,4 +254,32 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
             import webbrowser
 
             webbrowser.open(f"http://{host}/#{token}")
-        server.serve_forever()
+        stop = threading.Event()
+
+        def worker():
+            while not stop.wait(30 + secrets.randbelow(61)):
+                try:
+                    with lock:
+                        maintenance()
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    IndexError,
+                    TimeoutExpired,
+                ):
+                    print(
+                        languages.translate(
+                            "自动归档检查失败，稍后重试", languages.current()
+                        ),
+                        file=sys.stderr,
+                        flush=True,
+                    )
+
+        if maintenance:
+            threading.Thread(target=worker, daemon=True, name="board-archive").start()
+        try:
+            server.serve_forever()
+        finally:
+            stop.set()

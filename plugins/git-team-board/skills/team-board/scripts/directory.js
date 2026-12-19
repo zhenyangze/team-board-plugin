@@ -305,6 +305,23 @@ function profileHint() {
   return "";
 }
 
+function retentionLabel(days) {
+  return days ? t("完成 {days} 天后").replace("{days}", days) : t("未开启");
+}
+
+function editRetention(p) {
+  modal(
+    t("自动归档"),
+    `<input type="hidden" name="project" value="${p.id}">
+     <input type="hidden" name="expected_rule" value="${esc(p.archive_rule)}">
+     <label>${t("归档时间")}<select name="days">${[0, 3, 7, 15, 30].map((n) => opt(String(n), retentionLabel(n), String(p.archive_days))).join("")}</select></label>
+     <p class="muted">${t("设置对整个项目生效，包含已完成的旧任务。项目创建者或管理员运行看板服务时每天检查，离线时暂停。")}</p>
+     <p class="muted">${t("归档后可在左侧「归档任务」查看或恢复。恢复后重新计时，不会逐条发送归档通知。")}</p>`,
+    "auto-archive",
+    t("保存修改"),
+  );
+}
+
 function members(p) {
   const manage = p.role === "owner",
     strict = p.assignment_mode === "strict";
@@ -332,7 +349,10 @@ function members(p) {
     <div class="memberSettings"><div class="entry between memberPolicy"><div><strong>${t("任务分配模式")} · ${t(strict ? "严格" : "普通")}</strong>
     <small>${t(strict || p.default_role === "viewer" ? "仅可选择已列名的可写项目成员" : "可选择团队成员，也可确认使用新邮箱")}</small></div>
     ${manage ? btn("assignmentMode", t("修改")) : ""}</div>
-    <div class="entry between"><strong>${t("未列名成员的默认角色")}</strong><div class="row">${roleLabel(p.default_role)} ${manage ? btn("role", t("修改"), "*") : ""}</div></div></div>
+    <div class="entry between"><strong>${t("未列名成员的默认角色")}</strong><div class="row">${roleLabel(p.default_role)} ${manage ? btn("role", t("修改"), "*") : ""}</div></div>
+    <div class="entry between memberPolicy retentionPolicy"><div><strong>${t("自动归档")} · ${retentionLabel(p.archive_days)}</strong>
+    <small>${t("仅归档已完成的任务，可在左侧「归档任务」查看。")}</small></div>
+    ${admin(p) ? btn("retention", t("修改")) : ""}</div></div>
     <div class="between memberSearch"><h2>${t("成员目录")} · ${rows.length}</h2><input type="search" id="memberQuery" data-project="${esc(p.id)}" aria-label="${t("按姓名或邮箱搜索")}" placeholder="${t("按姓名或邮箱搜索")}"></div>
     <div id="memberRows"></div>
     <p class="muted">${t("创建者管理角色，管理员管理所有任务，成员管理自己创建或负责的任务，只读成员可查看和下载。")}</p>`;

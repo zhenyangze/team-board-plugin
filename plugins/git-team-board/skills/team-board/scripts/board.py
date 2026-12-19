@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import archive_list
+import auto_archive
 import alerts
 import brief
 import bundles
@@ -135,6 +136,9 @@ def project_record(e: dict) -> dict:
         creator=e["by"],
         members={},
         default_role="member",
+        archive_days=0,
+        archive_rule="",
+        archive_seq=0,
     )
 
 
@@ -178,6 +182,13 @@ def make_card(history: list, project: dict) -> dict:
             **{k: e[k] for k in ("id", "author", "owner", "stage", "kind")},
             **bundles.fold(e, [states[k] for k in e.get("parents", [])]),
         )
+        if e["stage"] == project["stages"][-1]:
+            # Restoring or completing again starts a fresh retention period.
+            states[e["id"]]["completed_at"] = (
+                e["at"]
+                if not inherited or e["kind"] == "restore"
+                else inherited.get("completed_at", e["at"])
+            )
         # Keep only references in the board index. Unrelated changes inherit
         # text from their own branch, even when offline edits are interleaved.
         for key in ("title", "description"):
@@ -186,7 +197,12 @@ def make_card(history: list, project: dict) -> dict:
                 states[e["id"]][ref_key] = e["id"]
             elif inherited and ref_key in inherited:
                 states[e["id"]][ref_key] = inherited[ref_key]
-    branches, conflicts = reconciliation.reconcile(heads, records, states, first)
+    # A human edit that was already in flight when the scheduled archive
+    # landed wins. Keep the archive event for audit, never hide the edit.
+    manual = {key: None for key in heads if not records[key].get("automatic_archive")}
+    branches, conflicts = reconciliation.reconcile(
+        manual or heads, records, states, first
+    )
     conflict = bool(conflicts)
     current = branches[-1]
     archived = ""
@@ -202,6 +218,7 @@ def make_card(history: list, project: dict) -> dict:
         project=project["id"],
         creator=first["by"],
         archived=archived,
+        completed_at=max((b.get("completed_at", "") for b in branches), default=""),
         heads=branches,
         review_id=current["id"]
         if len(branches) == 1 and records[current["id"]].get("submitted")
@@ -379,23 +396,56 @@ def directory_records(tree):
     return records
 
 
+@lru_cache(maxsize=1)
+def archive_graph(tree):
+    # The links tree is immutable across activity on the live board. Index
+    # both directions so an archived child can still block its active parent.
+    links, edges = {}, {}
+    for _, row in tree_values(tree, "links"):
+        tid = row["id"]
+        links[tid] = row
+        for target in (row.get("parent"), *row.get("depends_on", [])):
+            if target:
+                edges.setdefault(tid, set()).add(target)
+                edges.setdefault(target, set()).add(tid)
+    return links, edges
+
+
+def active_graph(tree, tasks, projects):
+    links, edges = archive_graph(tree)
+    pending = []
+    if links:
+        for t in tasks:
+            pending.extend(edges.get(t["id"], ()))
+            pending.extend(t["depends_on"])
+            if t["parent"]:
+                pending.append(t["parent"])
+    connected = {}
+    while pending:
+        tid = pending.pop()
+        if tid in links and tid not in connected:
+            connected[tid] = links[tid].copy()
+            pending.extend(edges.get(tid, ()))
+    planning.summarize(tasks, list(connected.values()), projects)
+    # Keep lightweight references for mail lookups. Never mutate the cache.
+    return (links | connected if connected else links).values()
+
+
 @lru_cache(maxsize=2)
 def board_catalog(email, extra, active, catalog, related):
     raw_projects, raw_tasks = projects_and_cards(active)
     projects = [dict(p, members={}) for p in raw_projects]
     tasks = [card.copy() for card in raw_tasks]
-    links, roles, items = [], [], []
-    for path, e in tree_values(related, extra):
-        if extra == "links":
-            links.append(e)
-        else:
+    roles, items = [], []
+    if extra == "archive":
+        for path, e in tree_values(related, extra):
             tasks.append(validate_card(path, e))
     for path, e in tree_values(catalog, "catalog"):
         require("/roles/" in path or "/library/" in path, "任务路径错误")
         check(e)
         (roles if e["kind"] == "role" else items).append(e)
     library.apply_roles(projects, roles, email)
-    planning.summarize(tasks, links, projects)
+    links = active_graph(related if extra == "links" else "", tasks, projects)
     return dict(
         archived_links=links,
         library=sorted(items, key=lambda e: (e["kind"], e["name"], e["id"])),
@@ -497,10 +547,24 @@ def mail_targets(head, email):
     return {t["id"]: t for key in ("archived_links", "tasks") for t in view[key]}
 
 
+@lru_cache(maxsize=1)
+def archive_catalog(head, email):
+    # Only archive searches need completion and dependency status for chains
+    # wholly inside the archive. They cannot depend on any active task.
+    view = overview(head, email, False, counts_only=True)
+    detached = [t.copy() for t in view["archived_links"] if "completed" not in t]
+    planning.summarize([], detached, view["projects"])
+    return dict(
+        view,
+        archived_links=detached
+        + [t for t in view["archived_links"] if "completed" in t],
+    )
+
+
 @lru_cache(maxsize=2)
 def archive_selection(head, email, name, project, facet, query):
     # Page turns reuse the same filtered order. A pull or restore changes head.
-    view = overview(head, email, False, counts_only=True)
+    view = archive_catalog(head, email)
     return archive_list.select(git, head, view, project, facet, query, email, name)
 
 
@@ -1742,6 +1806,166 @@ def task_context(head: str, tid: str):
     return result, view
 
 
+def publish_archive(head, changes, subject):
+    # The new commit is unreachable locally until the remote accepts it.
+    # No failed archive or settings write can be replayed by ordinary sync.
+    new = commit_events(changes, [head], subject)
+    push_commit(new)
+    advance(head, new)
+    git("update-ref", "--no-deref", TRACK, new)
+    return new
+
+
+def archive_batch(head, batch, policies, now):
+    changes = {}
+    folders = [f"history/{t['id'][:2]}/{t['id']}/" for t in batch]
+    histories = {t["id"]: [] for t in batch}
+    for _, _, e in storage.values(git, storage.files(git, head, *folders)):
+        histories[e.get("task", e["id"])].append(e)
+    for task in batch:
+        rule = policies[task["project"]]
+        event = auto_archive.event(
+            task,
+            rule,
+            CONFIG,
+            now,
+            languages.translate("自动归档", languages.current()),
+        )
+        events = sorted(histories[task["id"]], key=order)
+        card = make_card(events + [event], rule)
+        require(
+            card["archived"] and card["stage"] == rule["stages"][-1],
+            "任务状态已更新，请重新打开卡片核对",
+        )
+        changes[storage.event_path(event)] = storage.object_id(git, event)
+        write_card(changes, card, task)
+    return publish_archive(
+        head, changes, f"board: auto-archive {len(batch)} completed tasks"
+    )
+
+
+def change_retention(head, project, days, now):
+    require(type(days) is int and days in auto_archive.DAYS, "无效的自动归档周期")
+    if days == project["archive_days"]:
+        return head
+    event = dict(
+        id=secrets.token_hex(8),
+        kind="archive-policy",
+        project=project["id"],
+        version=1,
+        author=CONFIG["name"],
+        by=identity(),
+        days=days,
+        note="自动归档",
+        at=now.isoformat(timespec="seconds"),
+        seq=max(project["archive_seq"] + 1, int(now.timestamp() * 1000000)),
+    )
+    check(event)
+    oid = storage.object_id(git, event)
+    return publish_archive(
+        head,
+        {p: oid for p in [storage.event_path(event), *storage.projection(event)]},
+        "board: update automatic archiving",
+    )
+
+
+def retention(fields, scheduled=False):
+    """Run under the same repository lock as normal UI and CLI edits."""
+    head = ref(LOCAL)
+    if scheduled:
+        if not head or head != ref(TRACK):
+            return {}
+        local = overview(head, identity(), False, counts_only=True)
+        rules = auto_archive.enabled(local)
+        if not any(
+            auto_archive.authorized(p) for p in local["projects"]
+        ) or not auto_archive.ready(REPO, rules, auto_archive.utc_now()):
+            return {}
+    for attempt in range(3):
+        require(head == ref(TRACK), "请先同步本地更改，再进行自动归档")
+        try:
+            pull(head)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            raise ValueError("无法核对最新状态，请联网后重试") from None
+        head = ref(LOCAL)
+        require(head and head == ref(TRACK), "请先同步本地更改，再进行自动归档")
+        view = overview(head, identity(), False, counts_only=True)
+        now = auto_archive.utc_now()
+        result = dict(revision=head, synced=True, archived=0, message="已检查自动归档")
+        if scheduled:
+            policies = auto_archive.enabled(view)
+        else:
+            project = library.project_for(view, fields["project"])
+            result.update(project=project["id"], days=project["archive_days"])
+            if "days" in fields or fields.get("run"):
+                require(
+                    auto_archive.authorized(project),
+                    "只有项目创建者或管理员可以管理自动归档",
+                )
+            if "days" in fields:
+                require(
+                    fields.get("expected_rule", project["archive_rule"])
+                    == project["archive_rule"],
+                    "自动归档设置已更新，请刷新后重试",
+                )
+                try:
+                    new = change_retention(head, project, fields["days"], now)
+                except (OSError, subprocess.TimeoutExpired, ValueError):
+                    raise ValueError("自动归档设置未确认，请刷新后核对") from None
+                return dict(
+                    result,
+                    revision=new,
+                    days=fields["days"],
+                    message="已保存自动归档设置",
+                )
+            policies = {project["id"]: project} if project["archive_days"] else {}
+        selected = auto_archive.candidates(view, policies, now) if policies else []
+        batch = selected[: auto_archive.BATCH]
+        result.update(eligible=len(selected), more=len(selected) > len(batch))
+        if not scheduled and not fields.get("run"):
+            if fields.get("preview"):
+                result["items"] = [dict(id=t["id"], title=t["title"]) for t in batch]
+            return result
+        if batch:
+            try:
+                new = archive_batch(head, batch, policies, now)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                if attempt == 2:
+                    raise ValueError("自动归档未确认，请同步后核对") from None
+                retry_delay(attempt)
+                head = ref(LOCAL)
+                continue
+            result.update(revision=new, archived=len(batch), message="自动归档已同步")
+        if scheduled and not result["more"]:
+            auto_archive.checkpoint(REPO, policies, now)
+        return result
+
+
+def scheduled_archive():
+    if settings.load() != CONFIG:
+        connect()
+    if not REPO:
+        return
+    with (REPO / "board.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            retention({}, scheduled=True)
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            subprocess.TimeoutExpired,
+        ):
+            # Retry only a fresh scan, never the failed write.
+            policies = auto_archive.enabled(
+                overview(ref(LOCAL), identity(), False, counts_only=True)
+            )
+            auto_archive.checkpoint(REPO, policies, auto_archive.utc_now(), retry=True)
+            raise
+
+
 def dispatch(kind: str, fields: dict) -> dict:
     head = ref(LOCAL)
     if kind == "move":
@@ -1753,6 +1977,8 @@ def dispatch(kind: str, fields: dict) -> dict:
         return dict(
             id=key, synced=True, revision=ref(LOCAL), message="任务已移动并同步"
         )
+    if kind == "auto-archive":
+        return retention(fields)
     if kind == "alerts":
         return alerts.configure(settings.connection(CONFIG), fields.get("options"))
     if kind == "watch-alerts":
@@ -2153,6 +2379,18 @@ def main() -> None:
     role.add_argument("subject")
     role.add_argument("role", choices=library.ROLES)
     role.add_argument("--name", dest="display_name", help="项目内显示名")
+    archive = commands.add_parser("auto-archive")
+    archive.add_argument("project")
+    options = archive.add_mutually_exclusive_group()
+    options.add_argument(
+        "--days", type=int, choices=auto_archive.DAYS, help="完成后保留天数，0 表示关闭"
+    )
+    options.add_argument(
+        "--preview", action="store_true", help="预览本批符合条件的任务"
+    )
+    options.add_argument(
+        "--run", action="store_true", help="立即按项目设置归档一批，最多 50 条"
+    )
     mode = commands.add_parser("assignment-mode")
     mode.add_argument("project")
     mode.add_argument("mode", choices=["open", "strict"])
@@ -2422,7 +2660,12 @@ def main() -> None:
     if args.command in ("serve", "ui"):
         from web import serve
 
-        serve(snapshot, action, open_browser=args.command == "ui")
+        serve(
+            snapshot,
+            action,
+            open_browser=args.command == "ui",
+            maintenance=scheduled_archive,
+        )
         return
     read_commands = (
         "bundle",

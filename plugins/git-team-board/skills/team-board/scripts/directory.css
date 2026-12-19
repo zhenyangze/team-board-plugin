@@ -159,6 +159,9 @@
   gap: 8px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
 }
+.memberSettings .retentionPolicy {
+  grid-column: 1 / -1;
+}
 .memberSettings .entry {
   margin: 0;
   padding: 12px 14px;

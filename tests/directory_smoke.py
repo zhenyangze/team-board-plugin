@@ -93,6 +93,13 @@ def check(root, browser):
         submit()
         assert len(cli("show")["tasks"]) == 2
         loc("[data-op=panel][data-id=members]").click()
+        assert "未开启" in loc(".retentionPolicy").inner_text()
+        loc("[data-op=retention]").click()
+        loc("#editor [name=days]").select_option("7")
+        snap("retention")
+        submit()
+        assert cli("auto-archive", p, user="dev")["days"] == 7
+        assert "完成 7 天后" in loc(".retentionPolicy").inner_text()
         loc("[data-op=assignmentMode]").click()
         loc("#editor [name=mode]").select_option("strict")
         submit()
@@ -119,6 +126,26 @@ def check(root, browser):
         choices.first.click()
         submit()
         assert cli("show")["tasks"][0]["owner"] == "dev@example.org"
+    with board(browser, env("mei")) as page:
+        loc = page.locator
+        loc("[data-op=panel][data-id=members]").click()
+        loc("#language").select_option("en")
+        page.wait_for_selector('html[lang="en"]')
+        page.set_viewport_size({"width": 375, "height": 812})
+        page.emulate_media(color_scheme="dark")
+        assert "7 days after completion" in loc(".retentionPolicy").inner_text()
+        loc("[data-op=retention]").click()
+        assert loc("#editor [name=days]").input_value() == "7"
+        assert loc("#editor").evaluate("d=>d.clientWidth>=d.scrollWidth")
+        snap("retention-mobile")
+        loc("#editor [name=days]").select_option("0")
+        submit()
+        assert cli("auto-archive", p)["days"] == 0
+    with board(browser, env("guest")) as page:
+        loc = page.locator
+        loc("[data-op=panel][data-id=members]").click()
+        assert "未开启" in loc(".retentionPolicy").inner_text()
+        assert loc("[data-op=retention]").count() == 0
         print(
             "Directory, duplicate names, keyboard assignment, explicit email, viewer, strict mode and mobile passed"
         )

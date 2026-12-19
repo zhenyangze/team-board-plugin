@@ -34,7 +34,7 @@ def projection(event: dict) -> list[str]:
     suffix = f"{event['at'][:7]}/{eid}.json"
     if event["kind"] == "profile":
         return [f"directory/people/{member(event['by'])}/{eid}.json"]
-    if event["kind"] == "assignment-mode":
+    if event["kind"] in ("assignment-mode", "archive-policy"):
         return [f"directory/projects/{event['project']}/{eid}.json"]
     if event["kind"] in ("role", "mkdir", "upload"):
         group = "roles" if event["kind"] == "role" else "library"

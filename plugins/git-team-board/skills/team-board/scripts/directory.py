@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+import auto_archive
 import library
 import settings
 
@@ -23,6 +24,12 @@ def apply(projects, records):
     for e in sorted(records, key=lambda r: (r["seq"], r["id"])):
         if e["kind"] == "profile":
             people[e["by"]] = display_name(e["author"])
+        elif e["kind"] == "archive-policy":
+            p = index.get(e["project"])
+            if p and type(e["days"]) is int and e["days"] in auto_archive.DAYS:
+                p.update(
+                    archive_days=e["days"], archive_rule=e["id"], archive_seq=e["seq"]
+                )
         elif e["kind"] == "assignment-mode":
             p = index.get(e["project"])
             if p and e["by"] == p["creator"] and e["mode"] in ("strict", "open"):

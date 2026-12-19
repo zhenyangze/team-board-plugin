@@ -111,6 +111,7 @@ COMMANDS = {
     "archive": "归档任务",
     "restore": "恢复任务",
     "members": "搜索项目与团队成员",
+    "auto-archive": "查看或设置项目自动归档",
     "assignment-mode": "设置任务分配模式",
     "role": "设置项目角色",
     "roles": "查看项目角色与默认权限",

@@ -1,6 +1,6 @@
 ---
 name: team-board
-description: Use Git Team Board when asked to implement, develop, resume, or complete a specific board task. Keep its status and handoff evidence current throughout execution. Also use it to open or sync a shared project board, review personal priorities and notifications, create tasks with pasted screenshots and files identified by name or path, edit titles and acceptance criteria, manage multiple CC recipients, claim tasks, plan subtasks and dependencies, discuss work, submit work for human acceptance with artifacts and commit references, resume work from handoffs, manage files and project roles, archive tasks, generate contributor reports, change the interface language, or manage GitHub updates for this plugin.
+description: Use Git Team Board when asked to implement, develop, resume, or complete a specific board task. Keep its status and handoff evidence current throughout execution. Also use it to open or sync a shared project board, review personal priorities and notifications, create tasks with pasted screenshots and files identified by name or path, edit titles and acceptance criteria, manage multiple CC recipients, claim tasks, plan subtasks and dependencies, discuss work, submit work for human acceptance with artifacts and commit references, resume work from handoffs, manage files and project roles, archive tasks, manage project auto-archive schedules, generate contributor reports, change the interface language, or manage GitHub updates for this plugin.
 ---
 
 # Git Team Board
@@ -135,6 +135,7 @@ Check `completed`, `blocked_by`, `children`, `relation_issue`, `conflict`, and `
 
 - Check `team-board inbox --unread [--project PID]`. Only send messages or mark them read on an explicit request. Use `team-board message --notify EMAIL --note TEXT` and `team-board read MID`. Repeat `--notify` for additional authorized recipients on supported commands. Use `team-board read all --project PID` only for an explicitly requested bulk action.
 - Use `team-board file MID`, `team-board inbox --archived`, and `team-board unfile MID` for the user's personal message archive.
+- Read `team-board auto-archive PID` for retention settings and the eligible count. Use `--preview` to inspect up to 50 eligible tasks. The shared default is off. Only change it on explicit request from an owner or administrator using `--days 3|7|15|30` or `--days 0` to disable. Use `--run` only for a requested immediate batch. Existing completed tasks qualify too. The board service checks daily while an owner or administrator is online. Restoring a completed task restarts its timer.
 - Review `archive_impact` before `team-board archive TID --note REASON`. Explain which tasks will remain blocked. Use `--allow-blocking` only if the user explicitly accepts that outcome. Use `team-board show --archived` to find archived tasks and `team-board restore TID --note REASON` to restore one.
 
 ## Files, roles, and reports

@@ -980,6 +980,7 @@ $("form").onsubmit = (e) => {
   if (!validateTextFields($("#fields"))) return;
   if (kind === "configure")
     fields.expected_profile = data.directory[data.me] || null;
+  if (kind === "auto-archive") fields.days = Number(fields.days);
   if (fields.stages) fields.stages = fields.stages.split(/[,，]/);
   if ("notify" in fields)
     fields.notify = fields.notify.split(/[,，\s]+/).filter(Boolean);
@@ -1217,6 +1218,9 @@ document.addEventListener("click", (e) => {
       break;
     case "folder":
       enterFolder(id);
+      break;
+    case "retention":
+      editRetention(project(view));
       break;
     case "assignmentMode":
       editAssignmentMode(project(view));

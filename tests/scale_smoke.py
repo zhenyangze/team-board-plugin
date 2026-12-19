@@ -18,6 +18,8 @@ def run(tmp):
     import planning
     import storage
 
+    if settings.HOME != tmp.resolve():
+        raise RuntimeError("Scale test requires its own settings directory")
     settings.save(
         dict(url=str(tmp), name="Demo", email="demo@example.org", branch="demo")
     )
