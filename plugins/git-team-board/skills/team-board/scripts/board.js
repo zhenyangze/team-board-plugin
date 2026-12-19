@@ -1018,7 +1018,7 @@ $("form").onsubmit = (e) => {
     kind = taskSubmission(kind, fields, evidence);
     if (!kind) return;
   }
-  if (evidence && !["change", "create", "move"].includes(kind)) {
+  if (evidence && !["change", "create", "move", "submit"].includes(kind)) {
     $("#error").textContent = ui("交付内容需随任务更新一起提交。");
     return;
   }

@@ -31,6 +31,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
         "/delivery.js": ("delivery.js", "text/javascript"),
         "/markdown.js": ("markdown.js", "text/javascript"),
         "/discussion.js": ("discussion.js", "text/javascript"),
+        "/review.js": ("review.js", "text/javascript"),
         "/task-detail.js": ("task-detail.js", "text/javascript"),
         "/task-detail.css": ("task-detail.css", "text/css"),
         "/discussion.css": ("discussion.css", "text/css"),
@@ -136,6 +137,7 @@ def serve(snapshot, action, open_browser=False, *, port=0, token=None) -> None:
                         "change",
                         "claim",
                         "move",
+                        "submit",
                         "update-file",
                     )
                     and size > 500000

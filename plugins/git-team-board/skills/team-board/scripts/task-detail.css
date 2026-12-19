@@ -479,3 +479,68 @@
 .mergeField > div:not([hidden]) {
   margin-top: 8px;
 }
+
+.goalForm,
+.goalInfo,
+.reviewProof {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+}
+.goalForm .row,
+.goalInfo .row,
+.goalInfo .between {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.goalForm .row {
+  margin: 6px 0;
+}
+.goalForm button,
+.goalInfo button {
+  font-size: 13px;
+  padding: 5px 9px;
+}
+.goalForm button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--tint);
+  border-color: var(--green);
+}
+.goalForm button[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+.goalForm details,
+.goalInfo details {
+  margin-top: 7px;
+  font-size: 13px;
+}
+.goalForm textarea {
+  margin: 6px 0 0;
+}
+.goalForm #customGoal {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.goalInfo p,
+.goalSuggestion p {
+  white-space: pre-wrap;
+  margin: 5px 0;
+}
+.goalSuggestion,
+.reviewProof {
+  background: var(--tint);
+  border-radius: 9px;
+  padding: 10px;
+}
+#editor .confirmReview {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+#editor .confirmReview input {
+  width: auto;
+  flex: none;
+  accent-color: var(--green);
+  margin-top: 4px;
+}

@@ -24,8 +24,8 @@ function taskControls(card, p) {
   if (card.conflict)
     return handoff + (edit ? taskButton("merge", "核对冲突", "primary") : "");
   const menu = [
-    active && card.stage === workspace.workflow.review
-      ? taskButton("return", "退回修改")
+    card.review_id && canReview(card, p)
+      ? taskButton("reject", "退回修改")
       : "",
     !card.completed ? btn("subtask", t("＋ 添加子任务"), card.id) : "",
     active ? taskButton("archive", "归档任务", "archiveAction") : "",
@@ -34,13 +34,17 @@ function taskControls(card, p) {
     ? `<details class="taskMore"><summary>${t("更多")} ···</summary><div>${menu}</div></details>`
     : "";
   let primary = "";
-  const { active: working, review } = workspace.workflow;
+  const { active: working } = workspace.workflow;
+  if (card.review_id)
+    return (
+      more +
+      handoff +
+      (canReview(card, p) ? taskButton("approve", "完成验收", "primary") : "")
+    );
   if (!card.owner && !card.completed && canAssign(p, data.me))
     primary = taskButton("take", "认领任务", "primary");
   else if (active) {
     if (card.completed) primary = taskButton("reopen", "重新打开", "primary");
-    else if (review && card.stage === review)
-      primary = taskButton("approve", "完成验收", "primary");
     else if (
       working &&
       card.stage === p.stages[0] &&
@@ -108,6 +112,8 @@ const taskFieldLabels = {
   stage: "进度阶段",
   owner: "负责人",
   cc: "抄送人",
+  goal: "交付目标",
+  criteria: "验收标准",
   priority: "优先级",
   due: "截止日期",
   parent: "父任务",
@@ -182,7 +188,7 @@ function branchText(head) {
   };
 }
 function taskDescription(card, p) {
-  const editable = taskRights(card, p).active;
+  const editable = taskRights(card, p).active && !card.completed;
   const head = card.heads.at(-1);
   const current = branchText(head);
   const revised = card.heads.some(
@@ -261,6 +267,7 @@ function drawTaskSummary() {
       <small title="#${card.id}">${esc(p.name)}　/　#${card.id.slice(0, 8)}</small>${copyButton(card.id, true)}
     </div>
     ${taskMeta(card, p)}${attention(card, p)}
+    ${goalSummary(card, p)}
     ${taskDescription(card, p)}
     ${batches.length ? `<div class="readSection" id="versionBox"><h3>${t("附件版本")}</h3>${versionPanel(card, batches, latest)}</div>` : ""}
     ${
@@ -368,6 +375,8 @@ function taskAction(mode) {
   }
   const card = w.card,
     p = project(card.project);
+  if (["approve", "reject", "submit", "goal", "askGoal"].includes(mode))
+    return reviewEditor(mode, card, p);
   if (mode === "merge" && simpleConflict(card)) return conflictEditor(card, p);
   if (mode === "take") {
     if (hasDiscussionDraft()) {
@@ -388,8 +397,6 @@ function taskAction(mode) {
   const preferred = {
     start: working,
     reopen: working || p.stages[0],
-    approve: p.stages.at(-1),
-    return: working || p.stages[0],
   };
   const stage = preferred[mode] || card.stage;
   const headings = {
@@ -400,8 +407,7 @@ function taskAction(mode) {
     due: "截止日期",
     start: "开始处理",
     progress: "更新进度",
-    approve: "完成验收",
-    return: "退回修改",
+
     reopen: "重新打开",
     archive: "归档任务",
     restore: "恢复任务",
@@ -417,14 +423,7 @@ function taskAction(mode) {
         v.title !== choices[0].title ||
         v.description !== choices[0].description,
     );
-  const transition = [
-    "start",
-    "progress",
-    "approve",
-    "reopen",
-    "return",
-    "merge",
-  ].includes(mode);
+  const transition = ["start", "progress", "reopen", "merge"].includes(mode);
   const handoff = mode === "handoff";
   const plan = ["properties", "priority", "due", "merge"].includes(mode);
   const ownerField = owner(card.owner);
@@ -434,15 +433,14 @@ function taskAction(mode) {
       : handoff
         ? "note"
         : "change";
-  const stageField = `<label>${t("进度阶段")}<select name="stage">${p.stages.map((s) => opt(s, stageLabel(p, s), stage)).join("")}</select></label>`;
+  const stageField = `<label>${t("进度阶段")}<select name="stage">${p.stages
+    .filter(
+      (s) => s === stage || (s !== p.stages.at(-1) && s !== w.workflow.review),
+    )
+    .map((s) => opt(s, stageLabel(p, s), stage))
+    .join("")}</select></label>`;
   const extra = transition || handoff;
-  const required = [
-    "merge",
-    "archive",
-    "restore",
-    "return",
-    "handoff",
-  ].includes(mode);
+  const required = ["merge", "archive", "restore", "handoff"].includes(mode);
   const noteLabel =
     mode === "restore"
       ? "恢复原因"
@@ -462,6 +460,7 @@ function taskAction(mode) {
     ${transition || editing ? stageField : ""}
     ${mode === "owner" || mode === "properties" || mode === "merge" ? ownerField : ""}
     ${editing || mode === "merge" || mode === "cc" ? ccPicker(mode === "cc" || card.conflict_fields?.includes("cc")) : ""}
+    ${(editing || mode === "merge") && canReview(card, p) && !card.completed ? goalForm(card) : ""}
     ${plan ? planForm(card, mode) : ""}
     ${editing ? note(t("修改说明（选填）"), false) + `<small>${t("保存后将通知任务创建者、负责人和抄送人")}</small>` : note(t(noteLabel) + (required ? "" : " " + t("（选填）")), required)}
     ${delivery ? deliveryForm() : ""}
@@ -474,9 +473,7 @@ function taskAction(mode) {
     restore: "恢复任务",
     handoff: "保存交接",
     start: "开始处理",
-    approve: "确认完成",
     reopen: "重新打开",
-    return: "退回修改",
   };
   $("#actions").innerHTML =
     taskButton("cancel", "取消", "plain") +
@@ -489,6 +486,7 @@ function taskAction(mode) {
       );
     };
   }
+  initGoal();
   if (plan || mode === "cc") setupPickers(p, card);
   if (delivery) initDelivery();
   enhanceEditor(kind);
@@ -512,6 +510,11 @@ function taskAction(mode) {
 function taskSubmission(kind, fields, evidence) {
   const card = workspace.card,
     mode = workspace.editMode;
+  if (mode === "approve") fields.confirm = fields.confirm === "on";
+  if (mode === "reject")
+    fields.note = [$("#reason").value, fields.note.trim()]
+      .filter(Boolean)
+      .join(" · ");
   if (mode === "properties") {
     fields.title = fields.title.trim();
     for (const key of ["title", "description"]) {
@@ -529,6 +532,8 @@ function taskSubmission(kind, fields, evidence) {
     "description",
     "owner",
     "cc",
+    "goal",
+    "criteria",
     "stage",
     "priority",
     "due",
@@ -545,7 +550,7 @@ function taskSubmission(kind, fields, evidence) {
   if (kind !== "change") return kind;
   if (!evidence) fields.merge_disjoint = true;
   if (!changes.length && !evidence) {
-    if (mode === "properties") {
+    if (mode === "properties" || mode === "goal") {
       $("#error").textContent = t("任务内容没有变化");
       return null;
     }

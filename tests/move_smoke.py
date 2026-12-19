@@ -44,7 +44,7 @@ def check(root, browser):
             "design", "create", project, title, "--owner", owner + "@example.org", *args
         )["id"]
 
-    tid = new("优化注册流程")
+    tid = new("优化注册流程", "--goal", "注册回归")
     other = new("确认原型", owner="design")
     parent = new("完善交互")
     new("补充交互说明", "--parent", parent)
@@ -145,6 +145,7 @@ def check(root, browser):
         assert revision() == before
         drop(2)
         loc("#fields [name=note]").fill("已自测，请验收")
+        loc("[data-evidence=verification]").fill("已通过")
         evidence = root / "check.txt"
         evidence.write_text("OK")
         loc("#deliveryFiles").set_input_files(evidence)
@@ -160,9 +161,17 @@ def check(root, browser):
         save()
         in_lane(1)
         drop(2)
+        loc("#fields [name=note]").fill("已更新")
+        loc("[data-evidence=verification]").fill("回归通过")
         save()
         in_lane(2)
-        drop(3)
+        start()
+        over(3)
+        loc(".lane.moveBlocked").wait_for()
+        page.mouse.up()
+        assert not current()["completed"]
+        cli("design", "approve", tid, "--expected", current()["review_id"], "--confirm")
+        sync()
         in_lane(3)
         assert current()["completed"]
         loc('#nav [data-id="mine"]').click()
@@ -195,7 +204,17 @@ def check(root, browser):
         assert revision() == before
         start()
         over(0)
-        cli("design", "change", tid, "--stage", "待验收", "--note", "已送审")
+        cli(
+            "design",
+            "submit",
+            tid,
+            "--outcome",
+            "delivered",
+            "--verification",
+            "回归通过",
+            "--note",
+            "已送审",
+        )
         page.mouse.up()
         loc("#toast").filter(has_text="任务状态已更新").wait_for()
         in_lane(2)
@@ -220,10 +239,15 @@ def check(root, browser):
         in_lane(1, another)
         assert "实现" in lanes.nth(1).inner_text()
         start()
-        over(3)
+        over(0)
         cli("design", "role", pid, "dev@example.org", "viewer")
         page.mouse.up()
-        loc("#toast").filter(has_text="此项目为只读").wait_for()
+        loc("#fields [name=note]").fill("退回")
+        loc("#actions .primary").click()
+        loc("#error").filter(has_text="此项目为只读").wait_for()
+        page.once("dialog", lambda d: d.accept())
+        loc("#editor [data-op=close]").click()
+        sync()
         assert current()["stage"] == "待验收"
         loc(f'.card[data-id="{tid}"]:not([draggable])').wait_for()
         print(
@@ -266,16 +290,20 @@ def check_scroll(root, browser):
         box = last.bounding_box()
         page.mouse.move(box["x"] + 90, box["y"] + 148, steps=4)
         loc(".lane:last-child[data-move-hint]").wait_for()
-        assert "Drop to move" in last.get_attribute("data-move-hint")
+        assert "moveBlocked" in last.get_attribute("class")
+        assert "review" in last.get_attribute("data-move-hint").lower()
         if output := os.getenv("SCREENSHOTS"):
             page.screenshot(path=Path(output) / "move-scroll.png")
         page.mouse.up()
-        last.locator(f'.card[data-id="{key}"]').wait_for()
-        assert loc(".lane .count").all_inner_texts() == ["39", "40", "40", "41"]
+        source.locator(f'.card[data-id="{key}"]').wait_for()
+        assert loc(".lane .count").all_inner_texts() == ["40"] * 4
         assert lanes.evaluate("e=>e.scrollLeft>0")
         last.locator("[data-op=moreLane]").click()
-        assert last.locator(".card").count() == 41
-        assert last.locator(f'.card[data-id="{key}"]').count() == 1
+        assert last.locator(".card").count() == 40
+        assert last.locator(f'.card[data-id="{key}"]').count() == 0
+        row.drag_to(loc(".lane").nth(1).locator(".laneBody"))
+        loc(".lane").nth(1).locator(f'.card[data-id="{key}"]').wait_for()
+        assert loc(".lane .count").all_inner_texts() == ["39", "41", "40", "40"]
         print(
             "160 cards, load more, English, dark mode, horizontal and vertical edge scrolling passed"
         )

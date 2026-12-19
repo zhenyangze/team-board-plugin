@@ -39,10 +39,25 @@ def test_ui(tmp):
             title,
             "--owner",
             owner + "@example.org" if owner else "",
+            "--goal",
+            "验收",
             "--note",
             note,
         )["id"]
-        if stage != "待办":
+        if stage in ("待验收", "已完成"):
+            review = run(
+                "submit",
+                tid,
+                "--summary",
+                note,
+                "--outcome",
+                "delivered",
+                "--verification",
+                "复测通过",
+            )
+            if stage == "已完成":
+                run("approve", tid, "--expected", review["id"], "--confirm")
+        elif stage != "待办":
             run("change", tid, "--stage", stage, "--note", note)
     run("message", "--notify", "lin@example.org", "--note", "请查看本周交接记录")
     peer_env = {**env, "GIT_TEAM_BOARD_HOME": str(tmp / "peer")}
@@ -96,10 +111,15 @@ def test_ui(tmp):
             click("只看我的")
             assert page.locator(".card").count() == 2
             click("消息通知分组")
-            click("更新进度")
-            page.locator("textarea[name=note]").fill("已完成验收")
-            page.locator("select[name=stage]").select_option(label="已完成")
-            click("保存修改")
+            page.locator(".goalInfo [data-id=submit]").click()
+            page.locator("textarea[name=note]").fill("已完成开发")
+            page.locator("[data-evidence=verification]").fill("复测通过")
+            page.locator("#actions .primary").click()
+            page.locator("#editor").wait_for(state="hidden")
+            click("消息通知分组")
+            click("完成验收")
+            page.locator("[name=confirm]").check()
+            click("确认完成")
             click("消息通知分组")
             click("更多 ···")
             click("归档任务")
@@ -194,12 +214,17 @@ def test_ui(tmp):
             page.locator("#editor .linkItem").filter(has_text="guide.md").click()
             page.locator("#preview article h2").wait_for()
             if os.environ.get("SCREENSHOTS"):
-                page.screenshot(path=str(Path(os.environ["SCREENSHOTS"]) / "preview.png"))
+                page.screenshot(
+                    path=str(Path(os.environ["SCREENSHOTS"]) / "preview.png")
+                )
             with page.expect_download() as dl:
                 page.locator("#saveFile").click()
             assert dl.value.path().read_bytes() == doc
             page.locator("#closePreview").click()
-            assert page.locator("#editor textarea[name=note]").input_value() == "未保存的验收说明"
+            assert (
+                page.locator("#editor textarea[name=note]").input_value()
+                == "未保存的验收说明"
+            )
             click("×")
             click("成员与权限")
             click("设置成员")

@@ -203,6 +203,9 @@ def make_card(history: list, project: dict) -> dict:
         creator=first["by"],
         archived=archived,
         heads=branches,
+        review_id=current["id"]
+        if len(branches) == 1 and records[current["id"]].get("submitted")
+        else "",
         conflict_fields=conflicts,
         conflict=conflict,
         owner=current["owner"],
@@ -311,6 +314,7 @@ def validate_card(path, e):
         storage.card_path(e) == path and re.fullmatch("[0-9a-f]{16}", e["project"]),
         "任务路径错误",
     )
+    e.setdefault("review_id", "")
     e.update(planning.fields(e))
     # Normalize old projections on read without creating a commit or a receipt.
     e["pending_acceptance"] = False
@@ -754,6 +758,11 @@ def can_rebase(fields, task, project, history):
         or sorted(expected) != sorted(h["id"] for h in base["heads"])
     ):
         return False
+    final = project["stages"][-1]
+    if base.get("review_id") != task.get("review_id") or (base["stage"] == final) != (
+        task["stage"] == final
+    ):
+        return False
     before, now = base["heads"][-1], task["heads"][-1]
     protected = {"owner", "baseline", "adopted", "parent", "depends_on"}
     return all(
@@ -803,7 +812,23 @@ def edit(
         "cc" not in fields or operation in ("create", "change"),
         "仅新建或编辑任务时可设置抄送人",
     )
-    exclusive = operation == "move"
+    exclusive = operation == "move" or operation in workflow.DECISIONS
+    if operation in workflow.DECISIONS:
+        kind = "change"
+        fields = {
+            k: fields[k] for k in ("task", "expected", "note", "confirm") if k in fields
+        }
+        if operation == "approve" and not fields.get("note"):
+            fields["note"] = languages.translate("验收通过", LANG)
+    scope_edit = "goal" in fields or "criteria" in fields
+    require(
+        not scope_edit or operation in ("create", "change"),
+        "请在任务编辑中修改交付目标",
+    )
+    for field in ("goal", "criteria"):
+        if field in fields:
+            require(isinstance(fields[field], str), "交付目标或验收标准格式错误")
+            delivery.check_content(fields[field].encode())
     if operation == "move":
         # Dragging changes a stage only. Never claim, reassign or merge implicitly.
         kind = "change"
@@ -955,6 +980,12 @@ def edit(
                     + " / ".join(labels),
                     automatic_note=True,
                 )
+        if operation == "change" and scope_edit and not fields.get("note"):
+            fields = dict(
+                fields,
+                note=languages.translate("更新交付目标与验收标准", LANG),
+                automatic_note=True,
+            )
         if operation == "change" and "cc" in fields and not fields.get("note"):
             fields = dict(
                 fields,
@@ -988,6 +1019,18 @@ def edit(
             require(task, "找不到任务")
             project = library.project_for(view, task["project"])
             library.authorize(project, kind)
+            if editing:
+                require(not task["completed"], "任务已完成，请先重新打开")
+            if scope_edit:
+                require(
+                    workflow.reviewer(task, project, me),
+                    "仅任务创建者或项目管理员可设置交付目标",
+                )
+                require(fields.get("expected"), "编辑任务前请先读取任务并核对版本")
+                require(not task["completed"], "任务已完成，请先重新打开")
+            if operation in workflow.DECISIONS:
+                target = workflow.decide(operation, fields, task, project, me, event)
+                fields = dict(fields, stage=target)
             if operation == "change" and "owner" in fields:
                 fields = dict(
                     fields,
@@ -1011,10 +1054,11 @@ def edit(
                         fields.get("delivery", {}).values()
                     ):
                         fields.pop("delivery", None)
-                elif operation == "complete":
-                    fields = dict(
-                        fields, stage=project["stages"][-1], owner=task["owner"]
+                elif operation in workflow.SUBMISSIONS:
+                    target = (
+                        workflow.suggest(project["stages"])["review"] or task["stage"]
                     )
+                    fields = dict(fields, stage=target, owner=task["owner"])
                 else:
                     owner = directory.resolve(view, project, fields["owner"])
                     require(owner, "请选择其他接手人")
@@ -1103,6 +1147,18 @@ def edit(
             event["task"] = task["id"]
             recipients.update(h["owner"] for h in task["heads"])
             recipients.add(task["creator"])
+            if operation in workflow.DECISIONS:
+                previous = previous or history_for(head, task["id"])
+                submission = next(
+                    (
+                        e
+                        for e in previous
+                        if e["id"] == event["reviewed"] and e.get("submitted")
+                    ),
+                    None,
+                )
+                require(submission, "请先查看最新提交的验收记录")
+                recipients.add(submission["by"])
             # Reactions, withdrawals and comment edits keep their own notification rules.
             if kind == "note" and (
                 operation not in discussion.WRITES or operation == "comment"
@@ -1244,21 +1300,49 @@ def edit(
                     event["stage"] == project["stages"][-1]
                     and event["stage"] != task["stage"]
                 )
+                submitting = operation in workflow.SUBMISSIONS or (
+                    operation == "progress" and action == "review"
+                )
+                review_stage = workflow.suggest(project["stages"])["review"]
+                if submitting:
+                    require(fields.get("expected"), "请先读取最新任务再提交验收")
+                    require(
+                        event["stage"] != project["stages"][-1], "请先重新打开末列任务"
+                    )
+                elif (
+                    task["review_id"]
+                    and event["stage"] == task["stage"] == review_stage
+                ):
+                    # An edit supersedes the submitted version. Do not leave an
+                    # unreviewable card in the project's review column.
+                    event["stage"] = workflow.return_stage(task, project["stages"])
+                if event["stage"] == project["stages"][-1] and (
+                    finishing or task["conflict"]
+                ):
+                    require(
+                        operation == "approve", "请先提交验收，由创建者或管理员确认完成"
+                    )
+                if (
+                    review_stage
+                    and event["stage"] == review_stage
+                    and task["stage"] != review_stage
+                ):
+                    require(submitting, "请使用提交验收并填写验证记录")
                 passing = (
                     event["owner"]
                     and event["owner"] != task["owner"]
                     and event["owner"] != me
                 )
                 if (
-                    operation in ("complete", "handoff")
+                    submitting
+                    or operation == "handoff"
                     or "delivery" in fields
-                    or finishing
                     or passing
                 ):
-                    if operation == "progress":
+                    if submitting:
+                        intent = "review"
+                    elif operation == "progress":
                         intent = action
-                    elif finishing:
-                        intent = "complete"
                     elif passing:
                         intent = "handoff"
                     else:
@@ -1266,6 +1350,8 @@ def edit(
                     uploads = delivery.attach(
                         event, fields, view, project["id"], intent, git, check
                     )
+                    if submitting:
+                        workflow.submission(task, fields, event)
             if operation in bundles.REVISIONS:
                 ids, original, path = bundles.revision_target(
                     previous, view["library"], task, fields
@@ -1378,6 +1464,8 @@ def edit(
         try:
             push_commit(new)
         except (OSError, ValueError, subprocess.TimeoutExpired):
+            if operation in workflow.DECISIONS:
+                raise ValueError("未确认验收结果，请同步后检查任务记录") from None
             # A competing push may affect only another card. Recheck the
             # exact original heads and permissions before rebuilding the edit.
             # Never retry a possibly accepted write against changed heads.
@@ -1425,6 +1513,14 @@ def edit(
         )
     if receipt is not None and operation == "update-file":
         receipt["replacement"] = uploads[0]["id"]
+    if receipt is not None and (
+        operation in workflow.DECISIONS or event.get("submitted")
+    ):
+        receipt.update(
+            stage=event["stage"],
+            decision=event.get("decision", "submitted"),
+            completed=operation == "approve",
+        )
     if receipt is not None and operation in delivery.WRITES:
         if operation == "progress":
             receipt.update(progress=action, stage_changed=task["stage"] != stage)
@@ -1701,6 +1797,8 @@ def dispatch(kind: str, fields: dict) -> dict:
                     or "title" in fields
                     or "description" in fields
                     or "cc" in fields
+                    or "goal" in fields
+                    or "criteria" in fields
                 )
             )
         )
@@ -1726,6 +1824,7 @@ def dispatch(kind: str, fields: dict) -> dict:
             "accept",
             "archive",
             "restore",
+            *workflow.DECISIONS,
             *bundles.DECISIONS,
             *bundles.REVISIONS,
             *delivery.WRITES,
@@ -1742,7 +1841,7 @@ def dispatch(kind: str, fields: dict) -> dict:
             pull(head)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             if (
-                kind in ("role", "assignment-mode", "handoff")
+                kind in ("role", "assignment-mode", "handoff", *workflow.DECISIONS)
                 or fields.get("cc")
                 or (
                     kind in ("create", "change")
@@ -1785,6 +1884,8 @@ def dispatch(kind: str, fields: dict) -> dict:
             )
         return result
     if "revision" in fields and kind not in (
+        *workflow.DECISIONS,
+        *workflow.SUBMISSIONS,
         *discussion.WRITES,
         *bundles.REVISIONS,
         "sync",
@@ -1893,6 +1994,7 @@ def dispatch(kind: str, fields: dict) -> dict:
         kind
         in (
             *library.KINDS,
+            *workflow.DECISIONS,
             "assignment-mode",
             *bundles.DECISIONS,
             *bundles.REVISIONS,
@@ -2145,6 +2247,11 @@ def main() -> None:
             cmd.add_argument("task")
         if name in ("create", "change"):
             cmd.add_argument("--owner")
+            cmd.add_argument(
+                "--goal",
+                help="交付目标，fix 表示修复，report 表示检查报告，也可直接填写目标",
+            )
+            cmd.add_argument("--criteria", help="验收标准，可用多行文本")
             cc = cmd.add_mutually_exclusive_group()
             cc.add_argument(
                 "--cc",
@@ -2229,6 +2336,20 @@ def main() -> None:
                     action="store_true",
                     help="将正文改为 UTF-8 文本附件，与任务一起提交",
                 )
+    for op in workflow.DECISIONS:
+        cmd = commands.add_parser(op)
+        cmd.add_argument("task")
+        cmd.add_argument(
+            "--expected", action="append", required=True, help="验收记录编号"
+        )
+        delivery.note_arguments(cmd, required=op == "reject")
+        if op == "approve":
+            cmd.add_argument(
+                "--confirm",
+                action="store_true",
+                required=True,
+                help="已人工核对本次交付和全部验收标准",
+            )
     for op in bundles.DECISIONS:
         cmd = commands.add_parser(op)
         cmd.add_argument("task")
@@ -2266,6 +2387,8 @@ def main() -> None:
         and args.title is None
         and args.description is None
         and args.cc is None
+        and args.goal is None
+        and args.criteria is None
     ):
         raise ValueError("请填写变更说明或修改任务标题、描述、抄送人")
     if args.command == "alerts":

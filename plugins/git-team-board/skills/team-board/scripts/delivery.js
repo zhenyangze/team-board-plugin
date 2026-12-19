@@ -229,7 +229,7 @@ function initTaskDrop(panel) {
   });
 }
 
-function deliveryForm() {
+function deliveryForm(review = false) {
   return `<div id="deliveryPanel">
     <div class="row fileTools">
       <button type="button" id="chooseFiles">＋ ${ui("添加附件")}</button>
@@ -241,6 +241,9 @@ function deliveryForm() {
     <div id="deliveryNames"></div>
     <details class="editFold"><summary>${ui("交付详情")}</summary>
     ${Object.entries(evidenceLabels)
+      .filter(
+        ([key]) => !review || !["verification", "remaining"].includes(key),
+      )
       .map(
         ([key, label]) =>
           `<label>${ui(label)}<textarea data-evidence="${key}" rows="2"></textarea></label>`,
@@ -280,7 +283,8 @@ function initDelivery() {
 function draftDelivery() {
   const delivery = {};
   for (const field of document.querySelectorAll("[data-evidence]")) {
-    if (field.value.trim()) delivery[field.dataset.evidence] = field.value;
+    if (!field.closest("[hidden]") && field.value.trim())
+      delivery[field.dataset.evidence] = field.value;
   }
   const commits = ($("#deliveryCommits")?.value || "")
     .split(/[,，\s]+/)
@@ -338,7 +342,10 @@ function deliveryMarkup(record) {
   const d = record.delivery;
   const links = fileBatch(workspace.batchIndex.get(record.id));
   if (!d) return links;
-  const fields = Object.entries(evidenceLabels)
+  const fields = Object.entries({
+    ...evidenceLabels,
+    changes: "修改文件及改动说明",
+  })
     .filter(([key]) => d[key])
     .map(([key, label]) => `<strong>${ui(label)}</strong>${markdown(d[key])}`)
     .join("");

@@ -30,13 +30,15 @@ class BoardTest(unittest.TestCase):
         for who in ["a", "b", "b2"]:
             self.configure(who, who[0] + "@team.test")
         self.project = self.call(
-            "a", "project", "版本发布", "--stages", "计划", "开发", "上线"
+            "a", "project", "版本发布", "--stages", "计划", "开发", "联调", "上线"
         )["id"]
         self.task = self.call(
             "a",
             "create",
             self.project,
             "接入搜索",
+            "--goal",
+            "fix",
             "--owner",
             "b@team.test",
             "--note",
@@ -524,6 +526,28 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([r["id"] for r in current["resources"]], saved["attachments"])
         self.assertEqual(len(current["history"]), 1)
 
+    def approve(self, task, submission):
+        return self.call(
+            "a", "approve", task, "--expected", submission["id"], "--confirm"
+        )
+
+    def finish(self, task, who="a"):
+        self.call(who, "context", task)
+        delivery = self.call(
+            who,
+            "submit",
+            task,
+            "--summary",
+            "完成修改",
+            "--verification",
+            "已复测",
+            "--outcome",
+            "fixed",
+            "--changes",
+            "修改测试文件",
+        )
+        return self.approve(task, delivery)
+
     def test_progress_review_and_completion(self):
         project = self.call(
             "a",
@@ -536,7 +560,7 @@ class BoardTest(unittest.TestCase):
             "In review",
             "Done",
         )["id"]
-        t = self.call("a", "create", project, "Search")["id"]
+        t = self.call("a", "create", project, "Search", "--goal", "fix")["id"]
         view = self.call("b", "context", t)
         self.assertEqual(view["me"], "b@team.test")
         self.assertEqual(view["workflow"]["review"], "In review")
@@ -589,6 +613,8 @@ class BoardTest(unittest.TestCase):
             "review",
             "--summary",
             "Search ready",
+            "--outcome",
+            "fixed",
             "--verification",
             "2 passed",
             "--commit",
@@ -612,15 +638,14 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(
             Path(viewed["resources"][0]["path"]).read_bytes(), file.read_bytes()
         )
-        self.call(
-            "b", "complete", t, "--summary", "Approved", "--expected", review["id"]
-        )
+        self.call("b", "approve", t, "--confirm", "--expected", review["id"], fail=True)
+        self.approve(t, review)
         self.assertTrue(self.call("a", "context", t)["task"]["completed"])
         self.call("b", "progress", t, "start", "--note", "oops", fail=True)
 
     def test_progress_default_stages_and_stale_claim(self):
         project = self.call("a", "project", "默认")["id"]
-        t = self.call("a", "create", project, "任务")["id"]
+        t = self.call("a", "create", project, "任务", "--goal", "report")["id"]
         self.call("b", "context", t)
         self.call("a", "change", t, "--note", "调整范围", "--priority", "P0")
         self.call("b", "progress", t, "start", "--note", "stale", fail=True)
@@ -638,7 +663,18 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(started["stage"], "进行中")
         held = self.call("b", "progress", t, "blocked", "--note", "等待服务")
         self.assertEqual(held["stage"], "进行中")
-        reviewed = self.call("b", "progress", t, "review", "--note", "待用户确认")
+        reviewed = self.call(
+            "b",
+            "progress",
+            t,
+            "review",
+            "--note",
+            "待用户确认",
+            "--verification",
+            "checked",
+            "--outcome",
+            "report",
+        )
         self.assertEqual(reviewed["stage"], "待验收")
         self.call("a", "archive", t, "--note", "搁置")
         self.call("b", "progress", t, "resume", "--note", "no", fail=True)
@@ -649,7 +685,7 @@ class BoardTest(unittest.TestCase):
             ("Open", "Development", "Doing", "核对", "Done"),
         ):
             project = self.call("a", "project", columns[0], "--stages", *columns)["id"]
-            t = self.call("a", "create", project, "Task")["id"]
+            t = self.call("a", "create", project, "Task", "--goal", "report")["id"]
             self.assertIsNone(self.call("b", "context", t)["workflow"]["active"])
             result = self.call("b", "progress", t, "start", "--note", "work")
             self.assertEqual(result["stage"], columns[0])
@@ -666,12 +702,38 @@ class BoardTest(unittest.TestCase):
                     stage,
                     fail=True,
                 )
-            review = self.call("b", "progress", t, "review", "--note", "manual check")
+            review = self.call(
+                "b",
+                "progress",
+                t,
+                "review",
+                "--note",
+                "manual check",
+                "--verification",
+                "checked",
+                "--outcome",
+                "report",
+            )
             self.assertEqual(review["stage"], columns[0])
             self.assertFalse(self.call("a", "context", t)["task"]["completed"])
             if len(columns) > 2:
+                self.call(
+                    "a", "reject", t, "--expected", review["id"], "--note", "再查"
+                )
+                self.call("b", "pull")
                 custom = self.call(
-                    "b", "progress", t, "review", "--note", "check", "--stage", "核对"
+                    "b",
+                    "progress",
+                    t,
+                    "review",
+                    "--note",
+                    "check",
+                    "--stage",
+                    "核对",
+                    "--verification",
+                    "checked",
+                    "--outcome",
+                    "report",
                 )
                 self.assertEqual(custom["stage"], "核对")
 
@@ -680,7 +742,7 @@ class BoardTest(unittest.TestCase):
         self.call("a", "role", self.project, "b@team.test", "viewer")
         self.call("b", "progress", t, "start", "--note", "no", fail=True)
         self.call("a", "role", self.project, "b@team.test", "member")
-        dep = self.call("a", "create", self.project, "Prepare")["id"]
+        dep = self.call("a", "create", self.project, "Prepare", "--goal", "fix")["id"]
         self.call("a", "change", t, "--depends-on", dep, "--note", "wait")
         before = self.call("b", "context", t)
         for event in ("start", "resume", "review"):
@@ -690,7 +752,7 @@ class BoardTest(unittest.TestCase):
             "b", "progress", t, "blocked", "--note", "waiting for setup"
         )
         self.assertEqual(blocked["stage"], "计划")
-        self.call("a", "complete", dep, "--summary", "prepared")
+        self.finish(dep)
         started = self.call("b", "progress", t, "resume", "--note", "ready")
         self.assertEqual(started["stage"], "开发")
         self.call("a", "create", self.project, "child", "--parent", t)
@@ -871,6 +933,8 @@ class BoardTest(unittest.TestCase):
             old["task"]["heads"][0]["id"],
             "--summary",
             "完成搜索",
+            "--outcome",
+            "fixed",
             "--verification",
             "2 passed",
             "--decisions",
@@ -891,8 +955,8 @@ class BoardTest(unittest.TestCase):
         )
         target = self.root / "delivered"
         view = self.call("a", "context", t, "--with-files", "--output", target)
-        self.assertEqual(view["task"]["stage"], "上线")
-        self.assertTrue(view["task"]["completed"])
+        self.assertNotEqual(view["task"]["stage"], "上线")
+        self.assertFalse(view["task"]["completed"])
         delivery = view["history"][-1]["delivery"]
         self.assertEqual(delivery["commits"], [oid])
         self.assertEqual(delivery["changed_files"], ["pending.txt"])
@@ -911,6 +975,8 @@ class BoardTest(unittest.TestCase):
         self.call("a", "context", t, "--with-files", "--output", target, fail=True)
         self.call("b", "complete", t, "--summary", "重复", fail=True)
         self.assertEqual(self.call("b", "context", t)["revision"], view["revision"])
+        self.approve(t, result)
+        self.assertTrue(self.call("a", "context", t)["task"]["completed"])
         self.call("a", "archive", t, "--note", "已上线")
         self.assertEqual(len(self.call("b", "context", t)["resources"]), 3)
 
@@ -938,12 +1004,41 @@ class BoardTest(unittest.TestCase):
             ("--verification", "password=example"),
         ]:
             self.call(
-                "b", "complete", t, "--summary", "done", "--file", f, *extra, fail=True
+                "b",
+                "complete",
+                t,
+                "--summary",
+                "done",
+                "--outcome",
+                "fixed",
+                "--changes",
+                "修改文件",
+                "--verification",
+                "已复测",
+                "--file",
+                f,
+                *extra,
+                fail=True,
             )
         self.assertEqual(self.call("b", "context", t)["revision"], before)
         self.assertEqual(self.call("a", "library", self.project), [])
         self.call("a", "create", self.project, "未完成", "--parent", t)
-        self.call("b", "complete", t, "--summary", "done", "--file", f, fail=True)
+        self.call(
+            "b",
+            "complete",
+            t,
+            "--summary",
+            "done",
+            "--outcome",
+            "fixed",
+            "--changes",
+            "修改文件",
+            "--verification",
+            "已复测",
+            "--file",
+            f,
+            fail=True,
+        )
         self.assertEqual(self.call("a", "library", self.project), [])
         self.assertFalse(self.call("a", "context", t)["task"]["completed"])
         self.call("a", "role", self.project, "b@team.test", "viewer")
@@ -987,7 +1082,19 @@ class BoardTest(unittest.TestCase):
         offline = self.remote.rename(self.root / "offline.git")
         try:
             result = self.call(
-                "c", "complete", t, "--summary", "离线交付", "--file", file
+                "c",
+                "complete",
+                t,
+                "--summary",
+                "离线交付",
+                "--outcome",
+                "fixed",
+                "--changes",
+                "修改文件",
+                "--verification",
+                "已复测",
+                "--file",
+                file,
             )
             self.assertFalse(result["synced"])
         finally:
@@ -995,7 +1102,8 @@ class BoardTest(unittest.TestCase):
         self.call("a", "note", t, "--note", "补充说明")
         self.assertTrue(self.call("c", "sync")["synced"])
         view = self.call("a", "context", t, "--with-files")
-        self.assertTrue(view["task"]["completed"])
+        self.assertFalse(view["task"]["completed"])
+        self.approve(t, result)
         self.assertEqual(len(view["resources"]), 3)
         self.assertEqual(
             len([e for e in view["history"] if e["id"] == result["id"]]), 1
@@ -1172,7 +1280,7 @@ class BoardTest(unittest.TestCase):
             "change",
             self.task,
             "--stage",
-            "上线",
+            "联调",
             "--owner",
             "a@team.test",
             "--note",
@@ -1184,7 +1292,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.call("b2", "inbox", "--unread"), [])
         self.call("a", "pull")
         self.assertEqual(len(self.call("a", "inbox", "--unread")), 2)
-        self.assertEqual(self.call("a", "show", "--mine")["tasks"][0]["stage"], "上线")
+        self.assertEqual(self.call("a", "show", "--mine")["tasks"][0]["stage"], "联调")
 
     def test_concurrent_notes_and_conflicting_state(self):
         for who in ("a", "b"):
@@ -1197,7 +1305,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual({x["note"] for x in t["history"][1:]}, {"a", "b"})
         self.call("b", "push")
         self.call("a", "pull")
-        for who, stage in [("a", "开发"), ("b", "上线")]:
+        for who, stage in [("a", "开发"), ("b", "联调")]:
             self.call(who, "change", self.task, "--stage", stage, "--note", stage)
         self.call("a", "push")
         self.call("b", "pull")
@@ -1210,7 +1318,7 @@ class BoardTest(unittest.TestCase):
             "change",
             self.task,
             "--stage",
-            "上线",
+            "联调",
             "--note",
             "未选负责人",
             fail=True,
@@ -1222,7 +1330,7 @@ class BoardTest(unittest.TestCase):
             "--owner",
             "a@team.test",
             "--stage",
-            "上线",
+            "联调",
             "--note",
             "确认",
         )
@@ -1321,7 +1429,7 @@ class BoardTest(unittest.TestCase):
         p, t = self.project, self.task
 
         def create(title, *args):
-            return self.call("a", "create", p, title, *args)["id"]
+            return self.call("a", "create", p, title, "--goal", "fix", *args)["id"]
 
         first = create("准备")
         child = create(
@@ -1349,12 +1457,13 @@ class BoardTest(unittest.TestCase):
         change(first, "--depends-on", t, fail=True)
         change(first, "--parent", first, fail=True)
         change(first, "--due", "2026-02-30", fail=True)
-        change(first, "--stage", "上线")
+        self.finish(first)
         self.call("a", "archive", first, "--note", "完成")
         change(child, "--stage", "开发")
         change(t, "--stage", "上线", fail=True)
-        change(child, "--stage", "上线", "--clear-due")
-        change(t, "--stage", "上线")
+        change(child, "--clear-due")
+        self.finish(child)
+        self.finish(t, "b")
         result = self.call("b", "show", "--task", t)["tasks"][0]
         self.assertEqual(result["children_done"], 1)
         self.assertTrue(result["completed"])
@@ -1537,16 +1646,16 @@ class BoardTest(unittest.TestCase):
         self.assertFalse(self.call("b", "show")["tasks"][0]["conflict"])
 
     def test_reports_use_actor_and_current_owner_separately(self):
+        self.finish(self.task, "b")
+        self.call("b", "pull")
         self.call(
             "b",
             "change",
             self.task,
             "--owner",
             "a@team.test",
-            "--stage",
-            "上线",
             "--note",
-            "已完成",
+            "已转交",
         )
         self.call("b", "note", self.task, "--note", "记录")
         report = self.call("a", "report", self.project)

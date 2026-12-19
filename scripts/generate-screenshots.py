@@ -95,6 +95,8 @@ def seed(tmp, locale):
             title,
             "--note",
             note,
+            "--goal",
+            title,
             "--priority",
             priority,
             "--due",
@@ -106,7 +108,26 @@ def seed(tmp, locale):
         return run(author, *args)["id"]
 
     def stage(tid, column, note):
-        alex("change", tid, "--stage", stages[column], "--note", note)
+        if column == 1:
+            alex("change", tid, "--stage", stages[column], "--note", note)
+            return
+        card = alex("context", tid)["task"]
+        who = card["owner"].split("@")[0]
+        submission = run(
+            who,
+            "submit",
+            tid,
+            "--outcome",
+            "delivered",
+            "--summary",
+            card["title"],
+            "--verification",
+            note,
+            "--expected",
+            card["heads"][0]["id"],
+        )
+        if column == 3:
+            alex("approve", tid, "--expected", submission["id"], "--confirm")
 
     create(
         "alex",
@@ -151,7 +172,6 @@ def seed(tmp, locale):
         "--parent",
         root,
     )
-    stage(child, 2, tr("Ready for a test on a slow connection.", "等待弱网环境验收。"))
     grandchild = create(
         "leo",
         tr("Cache trail tiles", "缓存路线瓦片"),
@@ -166,6 +186,7 @@ def seed(tmp, locale):
         3,
         tr("Cached tiles survive a restart.", "重启后可正常加载缓存瓦片。"),
     )
+    stage(child, 2, tr("Resumed after reconnecting.", "恢复网络后下载正常继续。"))
     create(
         "alex",
         tr("Offline field test", "离线实地测试"),
@@ -222,10 +243,12 @@ def seed(tmp, locale):
         "--note",
         tr("Reproduced on the north loop.", "已在北侧环线复现。"),
     )
-    run(
+    submitted = run(
         "leo",
-        "complete",
+        "submit",
         done,
+        "--outcome",
+        "delivered",
         "--summary",
         tr(
             "Median search time dropped from 420 ms to 180 ms.",
@@ -248,6 +271,7 @@ def seed(tmp, locale):
         "--file",
         cases,
     )
+    alex("approve", done, "--expected", submitted["id"], "--confirm")
     review = create(
         "alex",
         tr("Release readiness", "发布前验收"),

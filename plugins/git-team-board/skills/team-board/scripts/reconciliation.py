@@ -70,6 +70,11 @@ def reconcile(ids, records, states, first):
     ]
     # A transfer can change editing rights. Archive, version decisions and
     # graph changes must not implicitly approve a competing workflow change.
+    if any(
+        records[row["id"]].get("decision") or records[row["id"]].get("submitted")
+        for row in rows
+    ):
+        return rows, differences or ["stage"]
     if set(differences).intersection(("archive", "owner", "baseline", "adopted")):
         return rows, differences
     conflicts = []

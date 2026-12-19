@@ -60,6 +60,8 @@ def check(tmp):
         "create",
         p,
         "发布验收报告",
+        "--goal",
+        "report",
         "--owner",
         me,
         "--note",
@@ -184,8 +186,7 @@ def check(tmp):
             page.emulate_media(color_scheme="light")
             delivery_card = f'.card[data-id="{deliverable}"]'
             click(delivery_card)
-            click(".taskMeta [data-id=progress]")
-            page.locator("select[name=stage]").select_option(label="已完成")
+            click(".goalInfo [data-id=submit]")
             note.fill("验收通过，交付测试记录与发布清单。")
             click("#deliveryPanel summary")
             page.locator("[data-evidence=verification]").fill(
@@ -208,7 +209,7 @@ def check(tmp):
             )
             click("#actions .primary")
             page.locator("#editor").wait_for(state="hidden")
-            assert run(peer, "context", deliverable)["task"]["completed"]
+            assert run(peer, "context", deliverable)["task"]["review_id"]
             click(delivery_card)
             assert "32 项通过" in page.locator(".deliveryEvidence").inner_text()
             click("#editor .copyContext")
@@ -262,7 +263,7 @@ def check(tmp):
             click("#closePreview")
             click("#editor [data-op=close]")
             # A CLI review should reach a teammate's open board with its evidence.
-            review = run(peer, "create", p, "验证检索性能")["id"]
+            review = run(peer, "create", p, "验证检索性能", "--goal", "report")["id"]
             run(peer, "progress", review, "start", "--note", "准备回归")
             report = tmp / "review.txt"
             report.write_text("Review evidence")
@@ -273,6 +274,8 @@ def check(tmp):
                 "review",
                 "--summary",
                 "请复核",
+                "--outcome",
+                "report",
                 "--verification",
                 "大目录检查通过",
                 "--file",

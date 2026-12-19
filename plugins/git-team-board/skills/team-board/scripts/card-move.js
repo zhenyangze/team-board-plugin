@@ -17,6 +17,8 @@ function moveTarget(card, index) {
   if (!stage) return { error: ui("该项目没有对应阶段") };
   if (stage !== first && card.blocked)
     return { error: ui("请先完成前置任务或解决关联问题") };
+  if (stage === last && (!card.review_id || !canReview(card, p)))
+    return { error: ui("请先提交验收，由创建者或管理员确认完成") };
   const review = stage === p.review_stage;
   if ((review || stage === last) && card.children_done !== card.children.length)
     return { error: ui("请先完成全部子任务") };
@@ -30,9 +32,22 @@ function moveTarget(card, index) {
 
 async function moveCard({ card, button }, lane, { stages, review, back }) {
   const [stage] = stages;
-  if (review || back || stages.length > 1) {
-    const p = project(card.project);
-    const label = ui(review ? "提交验收" : back ? "退回修改" : "移动任务");
+  const p = project(card.project);
+  const decision =
+    stage === p.stages.at(-1)
+      ? "approve"
+      : review
+        ? "submit"
+        : back && card.review_id && canReview(card, p)
+          ? "reject"
+          : "";
+  if (decision) {
+    await api("detail", { task: card.id });
+    if (workspace?.card.id === card.id) taskAction(decision);
+    return;
+  }
+  if (back || stages.length > 1) {
+    const label = ui(back ? "退回修改" : "移动任务");
     const target =
       stages.length > 1
         ? `<label>${ui("选择目标阶段")}<select required name="stage">${opt("", ui("选择目标阶段"), "")}${stages.map((s) => opt(s, stageLabel(p, s), "")).join("")}</select></label>`
@@ -41,15 +56,10 @@ async function moveCard({ card, button }, lane, { stages, review, back }) {
       label,
       `<input type="hidden" name="task" value="${esc(card.id)}"><strong class="moveTitle">${esc(card.title)}</strong>` +
         target +
-        (review
-          ? note(ui("验收说明（选填）"), false) + deliveryForm()
-          : back
-            ? note(ui("填写退回原因"))
-            : ""),
+        (back ? note(ui("填写退回原因")) : ""),
       "move",
       label,
     );
-    if (review) initDelivery();
     return;
   }
   // Leave the original in place until the server confirms publication.

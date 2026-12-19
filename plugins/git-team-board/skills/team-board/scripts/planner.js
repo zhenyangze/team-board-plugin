@@ -174,6 +174,7 @@ function taskFlags(card) {
         ? t("定稿待确认")
         : "";
   return `${versionHint ? '<b class="warn">' + versionHint + "</b>" : ""}
+    ${card.review_id ? `<span>${t("待验收")}</span>` : ""}
     ${card.cc?.length ? `<span>${t("抄送")} ${card.cc.length}</span>` : ""}
     ${card.comment_count ? `<span>${t("讨论")} ${card.comment_count}</span>` : ""}
     ${card.blocked ? '<b class="warn">' + (card.relation_issue ? t("关系异常") : t("受阻")) + "</b>" : ""}
@@ -307,6 +308,7 @@ function createTask(p, parent = "") {
         ? "<small>" + t("父任务") + " · " + esc(task(parent).title) + "</small>"
         : "") +
       input(t("任务标题"), "title", "", "required") +
+      goalForm() +
       owner() +
       ccPicker() +
       planForm(card) +
@@ -316,6 +318,7 @@ function createTask(p, parent = "") {
     "create",
     t("创建任务"),
   );
+  initGoal();
   setupPickers(p, card);
   initDelivery();
 }
@@ -323,6 +326,8 @@ function describePlan(e) {
   if (!e.priority) return "";
   return [
     priorityLabel(e.priority),
+    e.goal ? goalText(e.goal) : "",
+    e.criteria,
     e.due,
     e.cc?.length ? t("抄送人") + " " + e.cc.join(", ") : "",
     e.parent ? t("父任务") + " " + taskName(null, e.parent) : "",

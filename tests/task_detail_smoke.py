@@ -29,6 +29,8 @@ def check(root, browser):
         "create",
         pid,
         "订单结算页改版",
+        "--goal",
+        "订单页",
         "--note",
         "付款前增加订单确认页，展示商品明细、优惠金额和收货地址。",
         "--file",
@@ -163,23 +165,21 @@ def check(root, browser):
         page.set_viewport_size({"width": 1440, "height": 900})
         page.emulate_media(color_scheme="light")
         for attempt in range(2):
-            primary.click()
-            stage.select_option("待验收")
+            loc(".goalInfo [data-id=submit]").click()
+            loc("[data-evidence=verification]").fill("已测移动端")
             note.fill("请验收订单页")
             save()
             open_task()
             assert primary.inner_text() == "完成验收"
             if not attempt:
                 loc(".taskMore summary").click()
-                loc(".taskMore [data-id=return]").click()
-                assert stage.input_value() == "开发中" and note.evaluate(
-                    "el=>el.required"
-                )
+                loc(".taskMore [data-id=reject]").click()
+                assert loc("#reason").is_visible()
                 note.fill("请补充空地址场景")
                 save()
                 open_task()
         primary.click()
-        assert stage.input_value() == "已完成"
+        loc("[name=confirm]").check()
         save()
         assert current()["completed"]
         open_task()
@@ -219,7 +219,7 @@ def check(root, browser):
         page.locator("#actions > .primary[data-id=progress]").click()
         draft = page.locator("#fields [name=note]")
         draft.fill("尚未提交的进度")
-        page.locator("#fields [name=stage]").select_option("待验收")
+        page.locator("#fields [name=stage]").select_option("待办")
         run("change", tid, "--due", "2027-01-20", "--note", "调整验收时间")
         page.locator("#discussionError").filter(has_text="任务状态已更新").wait_for(
             timeout=18000
@@ -228,7 +228,7 @@ def check(root, browser):
         page.locator("#actions > .primary").click()
         page.locator("#editor").wait_for(state="hidden")
         updated = current()
-        assert updated["stage"] == "待验收" and updated["due"] == "2027-01-20"
+        assert updated["stage"] == "待办" and updated["due"] == "2027-01-20"
         assert not updated["conflict"]
         assert run("context", tid)["history"][-1]["note"] == "尚未提交的进度"
         # A competing edit to the very same field must keep the local draft.

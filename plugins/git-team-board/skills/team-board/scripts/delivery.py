@@ -17,7 +17,7 @@ import library
 import settings
 import workflow
 
-WRITES = ("complete", "handoff", "progress")
+WRITES = (*workflow.SUBMISSIONS, "handoff", "progress")
 DETAILS = ("context", "decisions", "verification", "remaining", "next_steps")
 SECRET = re.compile(
     rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|https?://[^\s/:]+:[^\s/]+@"
@@ -265,6 +265,9 @@ def arguments(commands) -> None:
                 "--to", dest="owner", required=True, help="接手人邮箱或唯一姓名"
             )
         note_arguments(cmd, "--summary", required=name != "handoff")
+        if name != "handoff":
+            cmd.add_argument("--outcome", choices=workflow.OUTCOMES, help="交付结果")
+            cmd.add_argument("--changes", help="修改文件及改动说明")
         cmd.add_argument("--context", type=Path, help="UTF-8 交接说明文件")
         for key, label in zip(
             DETAILS[1:], ("关键决策", "验证结果", "遗留问题", "下一步")
@@ -309,6 +312,8 @@ def cli_fields(args) -> dict:
     if args.context:
         data["context"] = local_bytes(args.context, 120000).decode("utf-8-sig")
     data["delivery"] = {k: data.pop(k) for k in DETAILS if k in data}
+    if "changes" in data:
+        data["delivery"]["changes"] = data.pop("changes")
     data["delivery"].update(code_info(args.code_repo, args.commits or []))
     data["delivery"]["files"] = data.pop("files", [])
     return data
@@ -324,7 +329,7 @@ def attach(event, fields, view, project, operation, git, check) -> list:
         "commits": commit_ids(raw.get("commits", [])),
     }
     check_content(event["note"].encode())
-    for key in DETAILS:
+    for key in (*DETAILS, "changes"):
         text = raw.get(key, "")
         if not isinstance(text, str) or len(text) > 30000 or "\0" in text:
             raise ValueError("交付说明每项最多 30000 字符")

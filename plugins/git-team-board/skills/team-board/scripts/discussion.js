@@ -376,13 +376,19 @@ space.addEventListener(
 function recordMarkup(e) {
   const p = project(workspace.card.project);
   const action =
-    e.delivery?.type === "complete"
-      ? "已交付"
-      : e.delivery?.type === "handoff"
-        ? "转交任务"
-        : e.accepts
-          ? "已确认接手"
-          : operations[e.discussion || e.kind] || "追加上下文";
+    e.decision === "approve"
+      ? "验收通过"
+      : e.decision === "reject"
+        ? "退回修改"
+        : e.submitted
+          ? "提交验收"
+          : e.delivery?.type === "complete"
+            ? "已交付"
+            : e.delivery?.type === "handoff"
+              ? "转交任务"
+              : e.accepts
+                ? "已确认接手"
+                : operations[e.discussion || e.kind] || "追加上下文";
   const state = e.stage
     ? esc(stageLabel(p, e.stage)) + " · " + esc(e.owner || t("待认领"))
     : "";

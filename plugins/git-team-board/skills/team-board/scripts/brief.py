@@ -90,6 +90,23 @@ def prompt(ctx: dict, lang: str) -> str:
     )
     field(say("截止日期", "Due"), card["due"])
     field(say("负责人", "Assignee"), card["owner"] or label("待认领"))
+    goal = card.get("goal")
+    field(
+        say("交付目标", "Goal"),
+        {
+            "fix": say("修复并复测", "Fix and verify"),
+            "report": say("只交检查报告", "Report only"),
+        }.get(goal, goal or say("待创建者确认", "Awaiting creator confirmation")),
+    )
+    if card.get("criteria"):
+        field(say("验收标准", "Acceptance criteria"), card["criteria"], 3000)
+    field(
+        say("验收", "Review"),
+        say(
+            "提交验收后等待人工确认。目标不清先询问，不得自行完成。",
+            "Ask if scope is unclear. Submit for human review and never approve your own work.",
+        ),
+    )
     if card.get("cc"):
         field(say("抄送人", "CC"), ", ".join(card["cc"]))
     batches = ctx.get("batches", [])
@@ -160,6 +177,7 @@ def prompt(ctx: dict, lang: str) -> str:
             800,
         )
         details = last["delivery"]
+        field(say("修改文件及改动说明", "Changes"), details.get("changes"), 900)
         for key, name in zip(
             delivery.DETAILS, ("交付说明", "关键决策", "验证结果", "遗留问题", "下一步")
         ):

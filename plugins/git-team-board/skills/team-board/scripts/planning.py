@@ -9,12 +9,26 @@ import re
 import settings
 
 PRIORITIES = ("P0", "P1", "P2", "P3")
-DEFAULTS = dict(parent="", due="", priority="P2", depends_on=[], resources=[], cc=[])
+DEFAULTS = dict(
+    parent="",
+    due="",
+    priority="P2",
+    depends_on=[],
+    resources=[],
+    cc=[],
+    goal="",
+    criteria="",
+)
 
 
 def fields(record: dict, inherited: dict | None = None) -> dict:
     base = inherited or DEFAULTS
     plan = {k: record.get(k, base.get(k, v)) for k, v in DEFAULTS.items()}
+    for key, limit in (("goal", 500), ("criteria", 3000)):
+        value = plan[key]
+        if not isinstance(value, str) or len(value) > limit or "\0" in value:
+            raise ValueError("交付目标或验收标准格式错误")
+        plan[key] = value.strip()
     if plan["priority"] not in PRIORITIES:
         raise ValueError("优先级必须为 P0、P1、P2 或 P3")
     due = plan["due"]

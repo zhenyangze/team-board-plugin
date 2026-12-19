@@ -53,6 +53,8 @@ def histories(git, head, ids):
                             for k in (
                                 "kind",
                                 "accepts",
+                                "decision",
+                                "reviewed",
                                 "discussion",
                                 "id",
                                 "parents",
@@ -123,7 +125,12 @@ def build(git, head, view, fields):
             ):
                 r["handoffs"] += 1
             if e["stage"] == final and all(p["stage"] != final for p in prev):
-                finished.add(person)
+                # Credit the submitted work to its author, not the reviewer.
+                finished.add(
+                    byid[e["reviewed"]]["by"]
+                    if e.get("decision") == "approve" and e.get("reviewed") in byid
+                    else person
+                )
         for person in finished:
             row(person)["finished"] += 1
     for email, r in people.items():
