@@ -4,6 +4,7 @@ function memberName(p, email) {
   return (
     p.member_names[email] ||
     data.directory[email] ||
+    p.participants?.[email] ||
     (email === data.me ? data.config.name : "")
   );
 }
@@ -25,6 +26,7 @@ function memberRows(p) {
     ...Object.keys(p.members),
     data.me,
     ...Object.keys(data.directory),
+    ...Object.keys(p.participants || {}),
   ]);
   for (const card of data.tasks)
     if (card.project === p.id && card.owner) known.add(card.owner);
@@ -36,7 +38,7 @@ function memberRows(p) {
   }));
 }
 function matchesMember(row, q) {
-  return [row.name, row.email].some((value) =>
+  return [row.name, row.email, data.directory[row.email] || ""].some((value) =>
     value
       .normalize("NFKC")
       .toLowerCase()
@@ -387,7 +389,7 @@ function members(p) {
             (r) => `<div class="entry memberRow">
       ${memberInfo(r)}
       ${newProfiles.has(r.email) ? `<span class="newProfile">${t("新登记")}</span>` : ""}
-      ${r.listed ? `<small>${roleLabel(r.role)}</small>` : ""}
+      ${r.listed ? `<small>${roleLabel(r.role)}</small>` : !data.directory[r.email] && Object.hasOwn(p.participants || {}, r.email) ? `<small>${t("历史参与者")}</small>` : ""}
       ${manage && r.role !== "owner" ? btn("role", t(r.listed ? "修改" : "加入项目"), r.email) : ""}</div>`,
           )
           .join("");

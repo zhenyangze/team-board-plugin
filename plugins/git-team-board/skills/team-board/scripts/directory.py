@@ -45,15 +45,19 @@ def eligible(p, email):
 
 def members(view, p, search=""):
     profiles = view["directory"]
-    known = {p["creator"], *p["members"], *profiles}
+    participants = p.get("participants", {})
+    known = {p["creator"], *p["members"], *profiles, *participants}
     known.update(
         c["owner"] for c in view["tasks"] if c["project"] == p["id"] and c["owner"]
     )
     rows = []
     query = normalize(search)
     for email in sorted(known):
-        name = p["member_names"].get(email) or profiles.get(email, "")
-        if query and query not in normalize(name) and query not in email:
+        team_name = profiles.get(email, "")
+        name = p["member_names"].get(email) or team_name or participants.get(email, "")
+        if query and not any(
+            query in normalize(value) for value in (name, team_name, email)
+        ):
             continue
         rows.append(
             dict(
@@ -62,6 +66,10 @@ def members(view, p, search=""):
                 role=library.effective_role(p, email),
                 listed=email == p["creator"] or email in p["members"],
                 assignable=eligible(p, email),
+                historical=email in participants
+                and email not in profiles
+                and email not in p["members"]
+                and email != p["creator"],
             )
         )
     return rows

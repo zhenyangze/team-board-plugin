@@ -133,6 +133,7 @@ def select(git, head, view, project, facet, query, me, my_name):
         name = (
             p["member_names"].get(email)
             or view["directory"].get(email)
+            or p.get("participants", {}).get(email)
             or (my_name if email == me else "")
         )
         return (

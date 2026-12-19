@@ -12,6 +12,7 @@ import shutil
 import collaboration
 import discussion
 import directory
+import member_index
 import delivery
 import workflow
 import updater
@@ -371,7 +372,10 @@ def overview(head: str, email: str, include_archive: bool, counts_only=False) ->
         trees.get(extra, ""),
     )
     projects = [p.copy() for p in base["projects"]]
-    profiles = directory.apply(projects, directory_records(trees.get("directory", "")))
+    records, participants, _ = member_state(REPO, head)
+    profiles = directory.apply(projects, records)
+    for project in projects:
+        project["participants"] = participants.get(project["id"], {})
     catalog = dict(base, projects=projects, directory=profiles)
     inbox, receipts = trees.get(paths[4], ""), trees.get(paths[5], "")
     if counts_only:
@@ -429,6 +433,33 @@ def active_graph(tree, tasks, projects):
     planning.summarize(tasks, list(connected.values()), projects)
     # Keep lightweight references for mail lookups. Never mutate the cache.
     return (links | connected if connected else links).values()
+
+
+@lru_cache(maxsize=3)
+def member_state(repo, head):
+    if not head:
+        return [], {}, {}
+    trees = {}
+    for row in git(
+        "ls-tree", head, "--", "directory", "history", "projects", "links"
+    ).splitlines():
+        meta, name = row.split(b"\t", 1)
+        _, kind, oid = meta.split()
+        require(kind == b"tree", "成员目录路径错误")
+        trees[name.decode()] = oid.decode()
+
+    def task_projects():
+        _, active = projects_and_cards(trees.get("projects", ""))
+        archived, _ = archive_graph(trees.get("links", ""))
+        result = {tid: card["project"] for tid, card in archived.items()}
+        result.update((card["id"], card["project"]) for card in active)
+        return result
+
+    history = trees.get("history", "")
+    records = directory_records(trees.get("directory", ""))
+    profiles, participants = member_index.load(git, repo, history, task_projects)
+    recovered, repairs = member_index.recover(git, history, profiles, records, check)
+    return [*records, *recovered], participants, repairs
 
 
 @lru_cache(maxsize=2)
@@ -684,6 +715,13 @@ def commit_events(changes: dict, parents: list, subject: str) -> str:
         changes["board-format.json"] = storage.object_id(
             git, {"format": "git-team-board", "version": 1}
         )
+    # Older clients could merge the history but omit directory/people.
+    # Repair missing projections in the next normal write, without new events.
+    for parent in parents:
+        if parent:
+            _, _, repairs = member_state(REPO, parent)
+            for path, oid in repairs.items():
+                changes.setdefault(path, oid)
     tree = storage.write_tree(REPO, parents[0], changes)
     links = [arg for parent in parents if parent for arg in ("-p", parent)]
     return (
@@ -766,13 +804,13 @@ def register_profile(same_account: bool, fields: dict) -> dict:
                 )
             seq = int(datetime.now(timezone.utc).timestamp() * 1000000)
             if current:
-                tree = git("rev-parse", head + ":directory").decode().strip()
+                records, _, _ = member_state(REPO, head)
                 seq = max(
                     seq,
                     1
                     + max(
                         e["seq"]
-                        for e in directory_records(tree)
+                        for e in records
                         if e["kind"] == "profile" and e["by"] == identity()
                     ),
                 )

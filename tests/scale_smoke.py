@@ -14,6 +14,7 @@ def run(tmp):
     os.environ["GIT_TEAM_BOARD_HOME"] = str(tmp)
     sys.path.insert(0, str(SCRIPT.parent))
     import board
+    import member_index
     import settings
     import planning
     import storage
@@ -98,6 +99,22 @@ def run(tmp):
     board.edit(view["revision"], "note", dict(task=view["tasks"][0]["id"], note="更新"))
     elapsed = time.perf_counter() - start
     head = board.ref(board.LOCAL)
+    member_reads = []
+    read_events = member_index._events
+
+    def count_new_events(git, paths, sizes):
+        member_reads.extend(paths)
+        yield from read_events(git, paths, sizes)
+
+    with patch.object(member_index, "_events", count_new_events):
+        # Only the new note and its author's initial registration should load.
+        board.member_state(board.REPO, head)
+        assert len(member_reads) == 2, len(member_reads)
+        member_reads.clear()
+        board.member_state.cache_clear()
+        board.member_state(board.REPO, head)
+        assert not member_reads
+        print("Member history reads after append: 2, after local cache reload: 0")
     archive_reads = []
     values = storage.values
 
