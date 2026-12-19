@@ -92,7 +92,7 @@ team-board sync
 
 Each board write commits locally and immediately tries to push all pending changes for that connection. Check `synced` in the response. If it is `false`, your work is saved locally. Check access and connectivity, then run `team-board sync` once. Repeating the original command could create a duplicate. An explicit sync exits with a nonzero status on failure.
 
-`show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops automatic checks unless you enabled the background listener. Sync before changing computers.
+`show` and `inbox` pull before reading. Add `--cached` for local data only. The visible page checks for changes about every five seconds and again on reconnect or when you return to the page. Failed checks retry after 10, 20, then 40 seconds. Click **Sync now** to retry sooner. Closing the page stops foreground polling. A running board service can still auto-archive tasks, and an enabled notification listener can still fetch messages. Sync before changing computers.
 
 ## Copy multiple teammates on a task
 
@@ -326,7 +326,25 @@ team-board alerts --quiet off --types direct mention assignment comment update
 team-board alerts --background off --desktop off --sound off
 ```
 
-### Message list
+### Auto-archive completed tasks
+
+Open the project's **Access → Auto-archive → Edit**. The project owner or an administrator can select 3, 7, 15 or 30 days after completion. The default is off. This Git setting applies to previously completed tasks too. Older cards without a completion time use the last non-discussion update. Keep administrators' device clocks synchronized.
+
+- Only completed tasks without blockers, conflicts or pending review qualify. Restoring a completed task restarts its timer. Manual archiving remains available from **More** in task details.
+- While an owner or admin runs `team-board ui` or `team-board serve`, the service checks daily with staggered start times, even after the browser closes. The notification watcher alone does not run archive checks.
+- Each batch handles up to 50 tasks. The service continues with additional batches if needed. It checks current permissions, policy and task state online before each batch. It skips offline repositories and pending local changes. A rejected push triggers a fresh check. Failed writes are never queued for replay. Each automatic archive appears in task history without individual notifications.
+
+```sh
+team-board auto-archive PID             # Check policy and eligible count
+team-board auto-archive PID --days 7    # Set the shared project policy
+team-board auto-archive PID --preview   # Inspect the next batch
+team-board auto-archive PID --run       # Apply the current policy once
+team-board auto-archive PID --days 0    # Disable without restoring past archives
+```
+
+### View and restore archived tasks
+
+Select **Archive** in the sidebar and open a task to restore it with a reason. The active board excludes archived cards. The local service caches summaries by Git subtree and includes only connected archived tasks in the live dependency graph.
 
 **Archive** groups tasks by month, newest months first. Each page replaces the previous 30 rows. Type a page number and press Enter to jump directly. Filter by project, priority, blocked status or subtask. Search all pages by title, ID, assignee, project or latest summary. Select a row for details or use its copy button for context.
 
@@ -338,6 +356,8 @@ team-board alerts --background off --desktop off --sound off
 </details>
 
 New archives store compact summaries in Git under `links/`. The browser reads a page of summaries, then fetches the selected task and history on demand. Older archives need no migration. The first text or priority search may read older cards in bounded batches to cache missing summaries in memory. Changing the archive tree or restarting the server clears that cache. The CLI retains full output for `show --archived`.
+
+### Message list
 
 Inbox lists load 30 entries at a time. Search includes entries beyond the loaded page. Select a notification title to open its task or comment. Select the message preview to read the full text. The dot marks unread messages.
 

@@ -2,6 +2,12 @@
 
 [English guide](README.md) · [简体中文指南](README.zh-CN.md)
 
+## 1.28.0 — 2026-12-19
+
+- Add optional project auto-archiving under Access and through the `auto-archive` CLI command. Keep existing projects off until an owner or administrator enables retention.
+- Recheck permissions and completion against Git before each batch. Run daily while a board service is active, avoid duplicate notifications and restart retention after restoration.
+- Reuse Git archive summaries across active edits and limit live dependency calculations to connected tasks.
+
 ## 1.27.0 — 2026-12-19
 
 - Create a task with only a title. Choose a fix, a report or a custom goal now or before submission. Optional acceptance criteria include editable suggestions.
